@@ -1,0 +1,8 @@
+"VertexLitGeneric"
+{
+    "$model" "1"
+    "$basetexture" "models/debug/debugwhite"
+    "$bumpmap" "models/shadertest/shader3_normal"
+    "$envmap" "env_cubemap"
+    "$envmaptint" "[0.2 0.2 0.2]"
+}

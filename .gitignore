@@ -1,0 +1,24 @@
+# Python / test environment
+.test-deps/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Build / local workspace artifacts
+workshop-release/
+*.gma
+graphify-out/
+.codex/
+.compare/
+.video-deps/
+.video-review/
+AGENTS.md
+*.bak
+*.bak.dat
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

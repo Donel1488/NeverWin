@@ -1,0 +1,33 @@
+local NW = NW
+local soundDir = "nw_hitsounds"
+local audioTypes = {wav = true, mp3 = true, ogg = true}
+
+function NW.customHitSounds()
+    local names = {}
+    for _, name in ipairs(file.Find(soundDir .. "/*", "DATA")) do
+        if audioTypes[name:match("%.([%w]+)$")] then names[#names + 1] = name end
+    end
+    table.sort(names)
+    return names
+end
+
+local currentChannel, playRequest
+function NW.playCustomHit(name, volume, pitch, fallback)
+    if name == "" then return false end
+    if name:find("[/\\:]") or not audioTypes[name:match("%.([%w]+)$")] then return false end
+    playRequest = (playRequest or 0) + 1
+    local request = playRequest
+    sound.PlayFile("data/" .. soundDir .. "/" .. name, "noplay noblock", function(channel)
+        if not IsValid(channel) then
+            if request == playRequest and fallback then fallback() end
+            return
+        end
+        if request ~= playRequest then channel:Stop() return end
+        if IsValid(currentChannel) then currentChannel:Stop() end
+        currentChannel = channel
+        channel:SetVolume(volume)
+        channel:SetPlaybackRate(pitch / 100)
+        channel:Play()
+    end)
+    return true
+end

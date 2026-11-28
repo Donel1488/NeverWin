@@ -1,0 +1,162 @@
+local NW = NW
+local on, int = NW.cvarOn, NW.cvarInt
+local held, memo, budgetTick, used = nil, nil, -1, 0
+local sets = {[0]={"head"}, [1]={"chest"}, [2]={"stomach"}, [3]={"head","chest","stomach"}, [4]={"head","chest","stomach"}}
+
+local groups = {head=1, chest=2, stomach=3}
+local function hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
+    local points = {}
+    if ent.GetHitBoxCount and ent.GetHitBoxHitGroup and ent.GetHitBoxBounds
+        and ent.GetHitBoxBone and ent.GetBoneMatrix then
+        local set = ent.GetHitboxSet and ent:GetHitboxSet() or 0
+        local count = math.min(ent:GetHitBoxCount(set) or 0, 128)
+        for i=0,count-1 do
+            if ent:GetHitBoxHitGroup(i, set) == groups[box] then
+                local lo, hi = ent:GetHitBoxBounds(i, set)
+                local bone = ent:GetHitBoxBone(i, set)
+                local matrix = bone and bone >= 0 and ent:GetBoneMatrix(bone)
+                if lo and hi and matrix and hi.x > lo.x and hi.y > lo.y and hi.z > lo.z then
+                    local localCenter = (lo+hi)*0.5
+                    local half = (hi-lo)*0.5
+                    local center = matrix*localCenter
+                    local predicted = NW.leadPos(ply, ent, center)
+                    points[#points+1] = predicted
+                    if quality > 0 then
+                        local inverse = matrix:GetInverse()
+                        if inverse then
+                            local view = (center-from):Angle()
+                            local directions = {view:Right()}
+                            if quality > 1 then directions[2] = view:Up() end
+                            for _, direction in ipairs(directions) do
+                                local d = inverse*(center+direction)-localCenter
+                                local distance = math.huge
+                                for _, axis in ipairs({"x","y","z"}) do
+                                    if math.abs(d[axis]) > 0.000001 then
+                                        distance = math.min(distance, half[axis]/math.abs(d[axis]))
+                                    end
+                                end
+                                if distance < math.huge then
+                                    local offset = d*(distance*scale)
+                                    points[#points+1] = matrix*(localCenter+offset)+(predicted-center)
+                                    points[#points+1] = matrix*(localCenter-offset)+(predicted-center)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if #points == 0 then points[1] = NW.leadPos(ply, ent, bonePosition(ent, box)) end
+    return points
+end
+
+local function eligible(ply, ent, cfg)
+    if not IsValid(ent) or ent == ply or (ent.IsDormant and ent:IsDormant()) or ent:Health() <= 0 or ent:GetNoDraw() then return false end
+    if ent:IsPlayer() then
+        return cfg.target_players and ent:GetObserverMode() == OBS_MODE_NONE
+            and (ply:Team() == TEAM_UNASSIGNED or ent:Team() ~= ply:Team())
+    end
+    return ent:IsNPC() and cfg.target_npcs
+end
+
+function NW.scanRage(ply, cfg, forward, bonePosition)
+    if not cfg.master_active or not cfg.aimbot_toggle or not IsValid(ply) or not ply:Alive() then
+        held, memo, NW.rageState = nil, nil, nil
+        return nil, false, nil
+    end
+    local tick = engine.TickCount()
+    if tick ~= budgetTick then budgetTick, used = tick, 0 end
+    local from = ply:GetShootPos()
+    forward = forward or (NW.realAng and NW.realAng:Forward() or ply:GetAimVector())
+    local weapon = ply:GetActiveWeapon()
+    local quality = math.Clamp(int("cl_nw_rage_points", 1), 0, 2)
+    local scale = math.Clamp(int("cl_nw_rage_scale", 65), 10, 100) / 100
+    local body = on("cl_nw_force_body") and 2 or math.Clamp(int("cl_nw_rage_body", 1), 0, 2)
+    local limit = math.Clamp(int("cl_nw_rage_budget", 48), 8, 128)
+    local maxDistance = math.Clamp(int("cl_nw_rage_distance", 0), 0, 20000)
+    local cap = math.Clamp(int("cl_nw_rage_candidates", 8), 1, 24)
+    local lock = on("cl_nw_rage_lock")
+    local key = table.concat({quality,scale,body,limit,cap,maxDistance,tostring(lock),cfg.fov or 0,
+        cfg.aimbot_hitbox or 0,cfg.aimbot_priority or 0,cfg.aimbot_prefer or 0,
+        tostring(cfg.target_players),tostring(cfg.target_npcs),tostring(on("cl_nw_aim_predict")),int("cl_nw_min_damage",0)}, ":")
+    if memo and memo.tick == tick and memo.ply == ply and memo.weapon == weapon and memo.key == key
+        and memo.from == from and memo.forward == forward then
+        if not memo.ent or eligible(ply, memo.ent, cfg) then return memo.pos, memo.ent ~= nil, memo.ent end
+    end
+    if used >= limit then
+        NW.rageState = {time=RealTime(), traces=used, budget=limit, candidates=0, ms=0, limited=true, weapon=weapon}
+        return nil, false, nil
+    end
+    local started = SysTime()
+    local candidates = {}
+    local broadCosine = math.cos(math.rad(math.min(180, (cfg.fov or 0) + 15)))
+    local cosine = math.cos(math.rad(math.Clamp(cfg.fov or 0, 0, 180)))
+    for _, ent in ipairs(NW.getTargets()) do
+        if eligible(ply, ent, cfg) then
+            local center = ent:WorldSpaceCenter()
+            local delta = center - from
+            local dot = forward:Dot(delta:GetNormalized())
+            if dot >= broadCosine and (maxDistance == 0 or delta:LengthSqr() <= maxDistance * maxDistance) then
+                local priority = cfg.aimbot_priority or 0
+                local score = priority == 1 and delta:LengthSqr() or
+                    (priority == 2 and ent:Health() or (priority == 3 and -ent:Health() or -dot))
+                local prefer = cfg.aimbot_prefer or 0
+                local bucket = ((prefer == 1 and not ent:IsPlayer()) or (prefer == 2 and ent:IsPlayer())) and 1 or 0
+                local item = {ent=ent, score=score, bucket=bucket, sticky=lock and ent==held}
+                local at = #candidates + 1
+                for i, old in ipairs(candidates) do
+                    if (item.sticky and not old.sticky) or (item.sticky == old.sticky and
+                        (bucket < old.bucket or (bucket == old.bucket and score < old.score))) then at=i break end
+                end
+                if at <= cap then
+                    table.insert(candidates, at, item)
+                    if #candidates > cap then table.remove(candidates) end
+                end
+            end
+        end
+    end
+    local boxes = sets[cfg.aimbot_hitbox or 0] or sets[0]
+    if body == 2 then boxes = {"chest","stomach"}
+    elseif body == 1 and (cfg.aimbot_hitbox or 0) == 0 then boxes = {"head","chest","stomach"} end
+    local result, target, selected
+    local trace = {start=from, filter=ply, mask=MASK_SHOT}
+    local visited = 0
+    for _, item in ipairs(candidates) do
+        if used >= limit then break end
+        local ent = item.ent
+        visited = visited + 1
+        for _, box in ipairs(boxes) do
+            local points = hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
+            for _, point in ipairs(points) do
+                if used >= limit then break end
+                if forward:Dot((point-from):GetNormalized()) >= cosine then
+                    trace.endpos = point
+                    used = used + 1
+                    local hit = util.TraceLine(trace)
+                    if hit.Entity == ent and (not NW.damageAllows or NW.damageAllows(ply, weapon, ent, hit)) then
+                        result,target,selected = point,ent,box
+                        break
+                    end
+                end
+            end
+            if target or used >= limit then break end
+        end
+        if target then break end
+    end
+    held = target
+    memo = {tick=tick,ply=ply,weapon=weapon,key=key,from=Vector(from.x,from.y,from.z),
+        forward=Vector(forward.x,forward.y,forward.z),pos=result,ent=target}
+    NW.rageState = {time=RealTime(), traces=used, budget=limit, candidates=visited, box=selected, entity=target,
+        ms=(SysTime()-started)*1000, limited=used>=limit, weapon=weapon}
+    return result, target ~= nil, target
+end
+
+function NW.drawCenterDiagnostics(ply, drawRow)
+    if not (on("cl_nw_rage_scan") and on("cl_nw_rage_hud")) then return end
+    local state = NW.rageState
+    if not state or state.weapon ~= ply:GetActiveWeapon() or RealTime() - state.time > 0.3 then return end
+    local status = state.box and NW.L(state.box) or NW.L(state.limited and "Scan budget reached" or "No visible point")
+    local text = string.format("%s | %d/%d | %.2f ms", status,state.traces,state.budget,state.ms)
+    drawRow(text, "nw_hitchance_font", Color(190, 200, 215), Color(0, 0, 0, 220), 112)
+end

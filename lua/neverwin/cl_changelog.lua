@@ -1,0 +1,372 @@
+local NW = NW
+local draw = NW.localizedDraw()
+
+NW.changelog = {
+    {
+        ver = "2.4", date = "23.11.2026", title = "Update 2.4",
+        items = {
+            "Choose a saved profile from the Config dropdown. Load, update or delete the selected profile. Confirming Update saves current settings to the same profile and keeps a backup.",
+            "Select personal WAV, MP3 or OGG hit sounds from the nw_hitsounds folder. Open the menu with the neverwin console command.",
+            "Fixed Aim prediction shifting Silent aim away from the target during jumps and falls, causing Autofire to wait when Hit Chance is enabled.",
+            "Clean startup defaults: gameplay features and keybinds start disabled/default on a fresh game launch, while interface preferences (language, theme, menu size, menu keybind, update log) remain saved.",
+            "Fixed Manual AA with Jitter: Manual AA now sets the base yaw direction while Jitter continues oscillating around it.",
+            "Bullet tracers overhaul: fixed prediction timing and wireframe-box interference that could hide beams, switched to continuous ribbons, added dense-burst glow attenuation, improved weapon muzzle detection (CS:S, M9K, TFA, CW2, ArcCW), and added a beta 3D Impact Ring on hits (ESP > Tracers).",
+            "Hit marker upgraded to 3D world-space floating damage numbers above the hit point (crits highlighted in gold, kills in crimson), with configurable size and color.",
+            "Added the Sky lightning kill effect (Weapon > Killstreak).",
+            "Menu UX upgrade: added a Favorites tab with a matching monochrome star icon and clickable ★ pinning on controls (saved to nw_favorites.json), and replaced < > cyclers with styled dropdown menus across all selectors.",
+            "Added Panic / Clean screen toggle and keybind (Binds > Keys): instantly hides all visuals, HUD overlays, watermark and open menu, restoring everything on the next press.",
+            "Added Gamesense / Skeet (beta) combat indicators style (Misc > HUD), anchored above the HP bar with custom monochrome icons and a circular FAKE desync ring.",
+            "Upgraded Speedometer and Jump stats with a CS:GO KZ/Bhop mode: green/red acceleration coloring, takeoff pre-speed, live mid-air Strafe Sync % and gain/loss colored speed graph.",
+            "Unified the under-crosshair HUD stack: Speedometer, Hit Chance, Min Damage, Manual AA, Rage diagnostics and classic Indicators now share vertical layout slots and no longer overlap.",
+        },
+    },
+    {
+        ver = "2.3", date = "21.11.2026", title = "Update 2.3",
+        items = {
+            "Watermark logo, Neverwin name, version and player name can be toggled independently.",
+            "Added estimated Min damage for client target selection, Autofire and Triggerbot. Zero disables the threshold; unknown damage displays a question mark.",
+            "Distant ESP keeps a minimum readable box size. Dormant targets retain a labeled last-known position for up to 30 seconds by default, without extra traces or server traffic.",
+
+            "The update log remembers the Show on join setting between game sessions.",
+            "Shield, Portal and Sphere chams use new model materials.",
+            "Anti-aim, Manual AA, Ghost and Spinbot are now under Rage > Anti-aim.",
+        },
+    },
+    {
+        ver = "2.2", date = "15.11.2026", title = "Update 2.2",
+        items = {
+            "Anti-aim, manual yaw, Spinbot, fake pitch, silent aim and recoil compensation preserve real aim while a throwable is equipped, including release and delayed throw animations",
+            "Multipoint uses the active model hitbox bounds and bone transforms, including rotation and scale; missing geometry falls back to center aiming",
+            "Removed explanatory text rows below settings throughout the menu",
+            "Lightning tracers now retract along their existing path; network tracers respect From muzzle and no longer guess attachment 1",
+            "Config overwrites verify a previous-version backup and attempt rollback on write failure; import bounds decompression and handles codec failures",
+            "Glow groups same-color targets into one halo submission; Chams and Glow share a per-frame target selection",
+            "Chams sets its material once per pass and validates the local player before drawing",
+            "New shared effect distance and nearest-target limits, optional distance-faded Chams, and Glow focused on the current Rage scanner target",
+            "Auto Peek now checks the return path for obstacles, waits for ground contact and ready weapons, and shows a return-point marker with blocked status",
+            "Dormant players are excluded from aim selection and ESP; client scanner adds an optional range limit and reuses its broadphase FOV calculation",
+            "Menu search creates at most 60 result rows and asks for a narrower query when more match",
+            "New optional client Rage scanner: center / 3 / 5 point scanning, body fallback for blocked head points, force-body Toggle/Hold bind and visible-target retention",
+            "Scanner has a shared per-tick trace budget, bounded candidate shortlist, same-tick result cache and optional diagnostic HUD; Hit Chance retains its separate sample limit",
+            "Aimbot page renamed Rage, with Scanner and Movement tabs; Auto Stop, Auto Peek and Slow Walk moved there without duplicate controls",
+            "Manual-shot Auto Stop now requires a visible target and a ready weapon; ESP Preview is disabled by default (saved preferences remain unchanged)",
+            "Restored the original aim icon for the Rage tab",
+            "New optional session widget: elapsed time and scoreboard score/death changes, with reset",
+            "New optional frame-time monitor: averaged FPS, frame time, peak and a bounded 60-sample graph",
+            "ESP can highlight the current client scanner target with the theme accent without additional traces",
+            "New controls support EN/RU and menu search; no per-weapon profiles",
+        },
+    },
+    {
+        ver   = "2.1",
+        date  = "10.11.2026",
+        title = "Update 2.1 - Eclipse",
+        items = {
+            "New Eclipse logo replaces the original NeverWin logo",
+            "English and Russian interface languages: switch instantly in Settings > Theme; menu search recognizes both languages",
+            "Redesigned Graphite, Obsidian, Slate, Pine and Sand themes; removed Cobalt and made Graphite the default, preserving other saved theme IDs",
+            "Refreshed watermark: Eclipse with name and version, theme-colored background, subtle accent line and shortened long nicknames; existing controls preserved",
+            "Misc reorganized into Movement, Camera, Viewmodel, Anti-aim, HUD, Aura, Trail and Hat; duplicate settings removed throughout the menu",
+            "Menu search finds settings by name, section, ConVar and option; selecting a result opens and highlights the control",
+            "Keybinds now support Toggle and Hold, restore previous values after release and ignore typing or unfocused input; bind widget shows mode and state",
+            "Hit Chance estimates per-bullet accuracy using weapon spread and obstacle traces, with a threshold, 32/64/128 samples and a HUD indicator; unsupported weapons report an unknown estimate",
+            "Hit Chance gates automatic fire only; manual shots remain available, Auto Scope runs first and Auto Stop stays active while waiting",
+            "Shooting settings centralized under Aimbot > Shooting, with a shortcut from Weapon > General",
+            "Manual AA adds Left, Right and Back directions, Toggle/Hold keybinds and a direction indicator; overrides automatic yaw and Spinbot, pauses during attack or use",
+            "Removed non-working Fakelag, its controls, bind and indicator; live-session cleanup stops its old timer and restores the saved command rate when available",
+            "Config loading and import validate values and file size before applying; save/delete results are checked and temporary held-bind states are not saved",
+            "Server resource distribution now includes addon materials, icons, hitsounds and killstreak sounds",
+            "Expanded automated Lua tests for configs, search, binds, Hit Chance, Manual AA, localization and themes; added setup and testing documentation",
+            "Version bumped to 2.1",
+        },
+    },
+    {
+        ver   = "2.0",
+        date  = "08.11.2026",
+        title = "Update 2.0 - Client-side engine",
+        items = {
+            "Silent aim rewritten: it now works fully on the client (angles are set on the shot tick, your camera never moves), no server addon needed",
+            "Old server silent aim is still available as Aimbot > Mode > Magic bullet (server)",
+            "Aim prediction: leads moving targets using ping, tick time and relative velocity (Aimbot > Aim prediction)",
+            "Autoknife now runs on the client and works on any server",
+            "Hitsounds, hit markers, hitlog, killstreak and killsay now work without the server addon (health tracking + your own shot traces)",
+            "Miss log with reasons (spread / occlusion / obstacle / other target / prediction / aim error) is calculated client-side",
+            "Hurt log and damage direction arrows work client-side (player_hurt event + health tracking)",
+            "Your own bullet tracers and impact marks no longer need the server",
+            "Kill FX (dissolve / burn / freeze / levitate) rewritten as client-side effects on the ragdoll (visible only to you)",
+            "New: Recoil control - compensates the weapon punch in the sent angles (Weapon > General), with strength slider",
+            "New: Auto-click for semi-auto weapons, Auto reload on empty clip, Air duck",
+            "New: Spectator list widget - shows who is watching you and in which mode (Settings > Radar)",
+            "New: Client-side mode switch (Aimbot > Mode). Turn it off to get the old server-assisted behaviour",
+            "Fixed view punch being applied wrongly to the camera while the real angle is separated from the sent angle",
+            "Still server side (cannot be done on the client): double tap, infinite ammo, rapid fire, no fall damage, double jump, rage bhop, bullet spread removal, tracers of other players",
+            "Bullet tracers fully customizable: style (Beam / Laser / Dashed / Lightning), material, fade mode, glow, rainbow, gradient with second color, impact box size, start from weapon muzzle",
+            "EyeAngles() now returns the sent aim angle on the silent shot tick so weapon bases predict the shot along the aim direction",
+            "Server module can be switched off with nw_sv_enabled 0 (console on the host); console command nw_status shows what is active",
+            "Version bumped to 2.0",
+        },
+    },
+    {
+        ver   = "1.9.1",
+        date  = "25.10.2026",
+        title = "Update 1.9.1",
+        items = {
+            "Fixed first-person hands, sleeves and weapon spinning with Spinbot, Anti-aim and Pitch: the viewmodel now follows your real camera angle",
+            "Fixed hands shaking in Anti-aim Jitter and Random modes (engine viewmodel lag no longer reacts to the fake angle)",
+            "Your own EyeAngles() now returns the real camera angle while Anti-aim is on, so weapon scripts no longer read the fake angle",
+            "Fixed the Update log window: it now opens on server join and from Settings > Update log > Show update log now",
+            "Update log window got a Close button and a Don't show on join button (re-enable in Settings > Update log)",
+            "Added debug command nw_vmdebug: records viewmodel angles for ~2 seconds to garrysmod/data/neverwin_vmdebug.txt",
+            "Version bumped to 1.9.1",
+        },
+    },
+    {
+        ver   = "1.9",
+        date  = "25.10.2026",
+        title = "Update 1.9",
+        items = {
+            "Update log can be turned off with a button and re-enabled in Settings > Update log",
+            "Removed Wallshot",
+            "Speed graph can now be enabled without the Jump stats widget",
+            "Removed Royal Neon Crown style from China Hat (it was throwing errors)",
+            "Added Target China Hat / 3D Halo to ESP for Players & NPCs (ESP > Info & Extra)",
+            "Dynamic resizable menu: drag any edge or the bottom-right corner to stretch or shrink",
+            "Added interactive 3D ESP Preview with Dr. Kleiner default, presets & custom model path input (models/...)",
+        },
+    },
+}
+
+NW.changelogRu = {
+    ["2.4"] = {
+        "В разделе конфигов можно выбрать профиль из выпадающего списка. Доступны загрузка, обновление и удаление выбранного профиля. После подтверждения обновление записывает текущие настройки под прежним именем и сохраняет резервную копию.",
+        "Можно выбрать личные звуки попадания из папки nw_hitsounds (WAV, MP3 и OGG). Команда для открытия меню — neverwin.",
+        "Исправлено смещение Silent aim при прыжках и падении с включённым Aim prediction, из-за которого Autofire ожидал при включённом Hit Chance.",
+        "Чистый старт по умолчанию: при новом запуске игры игровые функции и бинды сбрасываются к стандартным значениям, а настройки интерфейса (язык, тема, размер меню, клавиша меню, список обновлений) сохраняются.",
+        "Исправлена работа Manual AA с Jitter: Manual AA теперь задаёт базовое направление поворота, а Jitter продолжает колебаться вокруг него.",
+        "Переработка трассеров пуль: исправлены тайминги предсказания и конфликт с рамками попаданий, из-за которых трассеры пропадали, добавлены сплошные ленты лучей, адаптация свечения при частой стрельбе, улучшен старт из дула оружия (CS:S, M9K, TFA, CW2, ArcCW) и добавлено бета-кольцо попадания в 3D (ESP → Трассеры).",
+        "Хитмаркер обновлён до 3D-чисел урона в точке попадания (криты выделяются золотым, убийства — алым) с настройкой размера и цвета.",
+        "Добавлен эффект убийства «Молния с неба» (Оружие → Серия убийств).",
+        "Обновление интерфейса меню: добавлена вкладка «Избранное» с монохромной иконкой звезды и закреплением настроек кнопкой ★ (сохраняется в nw_favorites.json), а переключатели < > во всех выборах заменены на выпадающие меню.",
+        "Добавлена функция и бинд «Паника / Чистый экран» (Бинды → Клавиши): мгновенно скрывает все визуалы, HUD-виджеты, ватермарку и открытое меню, и возвращает всё обратно повторным нажатием.",
+        "Добавлен стиль боевых индикаторов Gamesense / Skeet (beta) в Разное → HUD: располагается над полосой здоровья, использует монохромные иконки и круговой индикатор рассинхронизации FAKE.",
+        "Обновлены спидометр и статистика прыжков в стиле CS:GO KZ/Bhop: подсветка ускорения зелёным/красным, предскорость отрыва (Pre), живой процент Strafe Sync в воздухе и цветной график прироста/потери скорости.",
+        "Объединён стек центрального HUD под прицелом: спидометр, Hit Chance, Min Damage, Manual AA, диагностика Rage и классические индикаторы теперь выстраиваются друг под другом без наложений.",
+    },
+    ["2.3"] = {
+        "Логотип, название Neverwin, версия и ник игрока в ватермарке отключаются отдельно.",
+        "Добавлен расчётный Min damage для клиентского выбора целей, Autofire и Triggerbot. Ноль отключает порог, неизвестный урон обозначается вопросительным знаком.",
+        "Дальний ESP сохраняет минимальный размер рамки. Для dormant-целей до 30 секунд по умолчанию показывается последняя известная позиция с подписью, без дополнительных трассировок и сетевого трафика.",
+
+        "Настройка показа списка обновлений при входе сохраняется между запусками игры.",
+        "Для чамсов Shield, Portal и Sphere обновлены материалы моделей.",
+        "Anti-aim, Manual AA, Ghost и Spinbot перенесены в Rage → Anti-aim.",
+    },
+    ["2.2"] = {
+        "При удержании гранаты или метательного оружия сохраняется реальное направление взгляда: Anti-aim, ручной yaw, Spinbot, подмена pitch, silent aim и компенсация отдачи не искажают бросок после отпускания кнопки или задержки анимации.",
+        "Multipoint использует границы хитбоксов активного набора и матрицы костей с учётом поворота и масштаба; без геометрии остаётся наведение в центр.",
+        "Убраны поясняющие строки под настройками во всём меню.",
+        "Молния трассера сокращается по существующему пути. Сетевые трассеры учитывают From muzzle; случайный attachment №1 больше не используется.",
+        "Перед перезаписью конфига проверяется резервная копия; при сбое выполняется попытка восстановления. Импорт ограничивает распаковку и обрабатывает ошибки кодека.",
+        "Glow объединяет цели одного цвета в группы. Chams и Glow используют общий список целей на кадр.",
+        "Chams устанавливает материал один раз за проход и проверяет локального игрока до отрисовки.",
+        "Добавлены общая дальность эффектов, лимит ближайших целей, затухание Chams с расстоянием и Glow только на текущей цели сканера Rage.",
+        "Auto Peek проверяет препятствия на пути назад, ожидает земли и готового оружия. Маркер показывает точку возврата и блокировку пути.",
+        "Игроки без актуального сетевого состояния исключены из наведения и ESP. Сканер получил лимит дальности и повторно использует предварительный расчёт FOV.",
+        "Поиск меню создаёт не более 60 строк результатов и предлагает уточнить широкий запрос.",
+        "Добавлен отключённый по умолчанию клиентский сканер Rage: центры / 3 / 5 точек, корпус при закрытой голове, бинд принудительного наведения на корпус и удержание видимой цели.",
+        "У сканера общий лимит трассировок за такт, ограниченный список кандидатов, кэш на текущий такт и диагностический HUD. У Hit Chance отдельный лимит проб.",
+        "Раздел Aimbot переименован в Rage, добавлены страницы сканера и движения. Auto Stop, Auto Peek и Slow Walk перенесены туда без дублей.",
+        "Auto Stop при ручной атаке требует видимую цель и готовое оружие. ESP Preview выключен по умолчанию; сохранённый выбор пользователя не сбрасывается.",
+        "Восстановлена прежняя иконка наведения у вкладки Rage.",
+        "Добавлен виджет сессии: время, изменение счёта и смертей относительно сброса.",
+        "Добавлен монитор кадров: усреднённый FPS, время кадра, пик и график из 60 проб.",
+        "ESP выделяет текущую цель клиентского сканера акцентным цветом темы без дополнительных трассировок.",
+        "Новые настройки переведены на EN/RU и доступны через поиск. Отдельных профилей оружия нет."
+    },
+    ["2.1"] = {
+        "Новый логотип Eclipse заменил прежний логотип NeverWin.",
+        "Добавлены английский и русский языки интерфейса: мгновенное переключение в Settings > Theme. Поиск понимает оба языка.",
+        "Переработаны темы Graphite, Obsidian, Slate, Pine и Sand. Cobalt удалён, Graphite выбран по умолчанию; номера остальных сохранённых тем не изменились.",
+        "Обновлён watermark: Eclipse с названием и версией, фон в цвет темы, тонкая акцентная линия и сокращение длинных ников. Прежние настройки сохранены.",
+        "Misc разделён на движение, камеру, модель оружия, Anti-aim, HUD, ауру, след и шляпу. Дублирующиеся настройки убраны по всему меню.",
+        "Поиск находит настройки по названию, разделу, ConVar и вариантам выбора; результат открывает нужную вкладку и подсвечивает настройку.",
+        "Бинды поддерживают переключение и удержание, восстанавливают прежние значения после отпускания и не срабатывают при вводе текста или потере фокуса. Виджет показывает режим и состояние.",
+        "Hit Chance оценивает вероятность попадания одной пули с учётом разброса и препятствий: порог, 32/64/128 проб и индикатор. Для неподдерживаемого оружия оценка помечается как неизвестная.",
+        "Hit Chance ограничивает только автоматическую стрельбу. Ручные выстрелы доступны, Auto Scope срабатывает первым, Auto Stop продолжает работать во время ожидания.",
+        "Настройки стрельбы собраны в Наведение > Стрельба; из Оружие > Общее добавлен переход.",
+        "Manual AA: направления влево, вправо и назад, бинды с переключением или удержанием и индикатор. Ручной yaw приоритетнее автоматического и Spinbot; при атаке или использовании разворот приостанавливается.",
+        "Удалены неработающий Fakelag, его настройки, бинд и индикатор. При обновлении текущей сессии старый таймер останавливается, сохранённая частота команд восстанавливается, если доступна.",
+        "Загрузка и импорт конфигов проверяют значения и размер файла до применения. Результаты сохранения и удаления проверяются; временные значения удерживаемых биндов не сохраняются.",
+        "Сервер раздаёт материалы, иконки, звуки попаданий и серий убийств из папок аддона.",
+        "Расширены автоматические Lua-тесты конфигов, поиска, биндов, Hit Chance, Manual AA, переводов и тем. Добавлена документация по установке и проверке.",
+        "Версия обновлена до 2.1."
+    },
+    ["2.0"] = {
+        "Скрытое наведение переписано: угол меняется только на такте выстрела, камера остаётся на месте. Серверный аддон не требуется.",
+        "Старый серверный вариант доступен в Наведение > Режим > Перенаправление (сервер).",
+        "Упреждение движущихся целей учитывает пинг, длительность такта и относительную скорость.",
+        "Автонож работает на клиенте без серверного модуля.",
+        "Звуки и маркеры попаданий, журнал, серии убийств и сообщения при убийстве работают без серверного аддона.",
+        "Причины промахов (разброс, преграда, препятствие, другая цель, упреждение, ошибка наведения) определяются на клиенте.",
+        "Журнал входящего урона и указатели направления работают на клиенте.",
+        "Собственные трассеры и метки попаданий больше не требуют серверного модуля.",
+        "Эффекты убийства переписаны для клиентских ragdoll: растворение, горение, заморозка и левитация видны только вам.",
+        "Добавлена компенсация отдачи с настройкой силы в Оружие > Общее.",
+        "Добавлены автоклик для полуавтомата, перезарядка пустого магазина и присед в воздухе.",
+        "Добавлен виджет наблюдателей: показывает, кто и в каком режиме наблюдает за вами.",
+        "Переключатель клиентского режима позволяет вернуться к серверному поведению.",
+        "Исправлено влияние отдачи на камеру при разделении реального и отправляемого угла.",
+        "Сервер всё ещё требуется для двойного выстрела, бесконечных патронов, быстрого огня, защиты от падения, дополнительных прыжков, ускоренного баннихопа, удаления разброса и чужих трассеров.",
+        "Расширены настройки трассеров: стили, материалы, затухание, свечение, градиенты, радужные цвета, метки попаданий и начало от ствола.",
+        "На такте скрытого выстрела EyeAngles() возвращает отправляемый угол для предсказания выстрела оружейными базами.",
+        "Серверный модуль отключается командой nw_sv_enabled 0 на хосте. nw_status показывает активные функции.",
+        "Версия обновлена до 2.0."
+    },
+    ["1.9.1"] = {
+        "Исправлено вращение рук, рукавов и оружия вместе с Anti-aim, Spinbot и Pitch: модель следует реальной камере.",
+        "Устранена тряска рук в режимах дрожания и случайного угла.",
+        "При активном Anti-aim собственный EyeAngles() возвращает реальный угол камеры.",
+        "Исправлено открытие списка обновлений при входе и из меню настроек.",
+        "В окно обновлений добавлены кнопки закрытия и отключения показа при входе.",
+        "Добавлена команда nw_vmdebug: записывает углы модели около двух секунд в garrysmod/data/neverwin_vmdebug.txt.",
+        "Версия обновлена до 1.9.1."
+    },
+    ["1.9"] = {
+        "Список обновлений можно отключить кнопкой и снова включить в настройках.",
+        "Удалена функция Wallshot.",
+        "График скорости можно включать отдельно от виджета прыжков.",
+        "Удалён стиль шляпы Royal Neon Crown, вызывавший ошибки.",
+        "Добавлены шляпы и ореолы для целей ESP: игроков и NPC.",
+        "Размер меню меняется перетаскиванием края окна или нижнего правого угла.",
+        "Добавлен интерактивный предпросмотр ESP с моделью Кляйнера, готовыми моделями и вводом своего пути."
+    }
+}
+
+local win
+
+local function paintButton(self, w, h)
+    local sk = NW.skin
+    local hov = self:IsHovered()
+    local base = self.nwAccent and sk.accent or sk.row
+    local col = hov and (self.nwAccent and sk.sec or sk.rowHov) or base
+    draw.RoundedBox(sk.r, 0, 0, w, h, col)
+    draw.SimpleText(self.nwText, "nw_ui_text", w / 2, h / 2, self.nwAccent and Color(6, 10, 18) or sk.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    return true
+end
+
+local function makeButton(parent, text, accent, onClick)
+    local b = vgui.Create("DButton", parent)
+    b:SetText("")
+    b.nwText = text
+    b.nwAccent = accent
+    b.Paint = paintButton
+    b.DoClick = onClick
+    return b
+end
+
+function NW.closeChangelog()
+    if not IsValid(win) then return end
+    local p = win
+    win = nil
+    p:AlphaTo(0, 0.15, 0, function(_, pnl) if IsValid(pnl) then pnl:Remove() end end)
+    p:SetMouseInputEnabled(false)
+    p:SetKeyboardInputEnabled(false)
+end
+
+function NW.openChangelog()
+    if IsValid(win) then
+        win:MakePopup()
+        return
+    end
+
+    local sk = NW.skin
+    local w = math.min(580, ScrW() - 40)
+    local h = math.min(480, ScrH() - 80)
+
+    win = vgui.Create("DPanel")
+    win:SetSize(w, h)
+    win:Center()
+    win:SetAlpha(0)
+    win:AlphaTo(255, 0.2, 0)
+    win:MakePopup()
+    win:SetKeyboardInputEnabled(true)
+
+    win.Paint = function(_, pw, ph)
+        draw.RoundedBox(sk.wr, 0, 0, pw, ph, sk.line)
+        draw.RoundedBox(sk.wr, 1, 1, pw - 2, ph - 2, sk.bg)
+        draw.SimpleText("NEVERWIN", "nw_ui_tab", 20, 12, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        draw.SimpleText(NW.L("Update log") .. "  |  v" .. NW_VERSION, "nw_ui_small", 20, 33, sk.accent, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        surface.SetDrawColor(sk.line)
+        surface.DrawRect(0, 58, pw, 1)
+        surface.DrawRect(0, ph - 56, pw, 1)
+    end
+
+    win.OnKeyCodePressed = function(_, key)
+        if key == KEY_ESCAPE then NW.closeChangelog() end
+    end
+
+    local scroll = vgui.Create("DScrollPanel", win)
+    scroll:SetPos(16, 68)
+    scroll:SetSize(w - 32, h - 68 - 64)
+
+    local vbar = scroll:GetVBar()
+    vbar:SetWide(6)
+    vbar.Paint = function() end
+    vbar.btnUp.Paint = function() end
+    vbar.btnDown.Paint = function() end
+    vbar.btnGrip.Paint = function(_, gw, gh)
+        draw.RoundedBox(3, 0, 0, gw, gh, sk.accent)
+    end
+
+    local innerW = w - 32 - 14
+
+    for _, entry in ipairs(NW.changelog or {}) do
+        local head = vgui.Create("DLabel", scroll)
+        head:SetFont("nw_ui_tab")
+        head:SetTextColor(sk.accent)
+        local title = NW.language() == "ru" and (NW.L("Update") .. " " .. tostring(entry.ver)) or entry.title
+        head:SetText((title or ("Update " .. tostring(entry.ver))) .. "   " .. tostring(entry.date or ""))
+        head:SetTall(26)
+        head:Dock(TOP)
+        head:DockMargin(0, 6, 0, 4)
+
+        local items = NW.language() == "ru" and NW.changelogRu[entry.ver] or entry.items
+        for _, line in ipairs(items or {}) do
+            local lbl = vgui.Create("DLabel", scroll)
+            lbl:SetFont("nw_ui_text")
+            lbl:SetTextColor(sk.text)
+            lbl:SetText("•  " .. line)
+            lbl:SetWrap(true)
+            lbl:SetWide(innerW)
+            lbl:SetAutoStretchVertical(true)
+            lbl:Dock(TOP)
+            lbl:DockMargin(8, 0, 6, 6)
+        end
+    end
+
+    local close = makeButton(win, "Close", true, function() NW.closeChangelog() end)
+    close:SetSize(120, 34)
+    close:SetPos(w - 120 - 16, h - 46)
+
+    local never = makeButton(win, "Don't show on join", false, function()
+        RunConsoleCommand("cl_nw_changelog", "0")
+        chat.AddText(sk.accent, "[Neverwin] ", sk.text, NW.L("Update log disabled. Re-enable it in Settings > Update log."))
+        NW.closeChangelog()
+    end)
+    never:SetSize(170, 34)
+    never:SetPos(w - 120 - 16 - 170 - 8, h - 46)
+end
+
+local autoDone = false
+
+local function autoShow()
+    if autoDone then return end
+    autoDone = true
+    timer.Simple(2.5, function()
+        if NW.cvarOn("cl_nw_changelog") then NW.openChangelog() end
+    end)
+end
+
+hook.Add("InitPostEntity", "nw_changelog_join", autoShow)
+
+if IsValid(LocalPlayer()) then autoShow() end

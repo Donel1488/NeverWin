@@ -1,0 +1,14 @@
+"UnlitGeneric"
+{
+    "$model" "1"
+    "$basetexture" "models/effects/comball_sphere"
+    "Proxies"
+    {
+        "TextureScroll"
+        {
+            "texturescrollvar" "$basetexturetransform"
+            "texturescrollrate" "1"
+            "texturescrollangle" "-80"
+        }
+    }
+}

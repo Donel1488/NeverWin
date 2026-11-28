@@ -1,0 +1,14 @@
+"UnlitGeneric"
+{
+    "$model" "1"
+    "$basetexture" "models/props_combine/portalball001_sheet"
+    "Proxies"
+    {
+        "TextureScroll"
+        {
+            "texturescrollvar" "$basetexturetransform"
+            "texturescrollrate" "-0.2"
+            "texturescrollangle" "60"
+        }
+    }
+}
