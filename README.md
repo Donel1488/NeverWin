@@ -4,9 +4,9 @@
 Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3736322373  
 Лицензия: **GNU GPL-3.0** ([LICENSE](LICENSE))
 
-Открытый исходный код аддона **NeverWin 2.4** для Garry's Mod — точный снимок актуального релиза из Steam Workshop вместе с набором из **120** автоматических юнит-тестов и CI.
+Открытый исходный код аддона **NeverWin 2.4** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
 
-> **English overview:** Open-source release of **NeverWin 2.4** for Garry's Mod, matching live Steam Workshop item `3736322373`. Includes client-side aim/prediction/Hit Chance/Min Damage/Rage scanner/Manual AA, ESP/Chams/Glow/Tracers/3D Hitmarker/Sound ESP/Grenade trajectory, KZ movement & HUD widgets, validated JSON/`NW1:` configs, EN/RU localization & search, and 120 automated Lua unit tests running under Python (`lupa`).
+> **English overview:** Open-source release of **NeverWin 2.4** for Garry's Mod, matching live Steam Workshop item `3736322373`. Includes client-side aim/prediction/Hit Chance/Min Damage/Rage scanner/Manual AA, ESP/Chams/Glow/Tracers/3D Hitmarker/Sound ESP/Grenade trajectory, KZ movement & HUD widgets, validated JSON/`NW1:` configs, and EN/RU localization & search.
 
 ---
 
@@ -183,36 +183,17 @@ silent aim и компенсации отдачи. После переключе
 
 ---
 
-## Автоматические тесты и структура проекта
+## Структура проекта
 
 ```text
-├── .github/workflows/tests.yml   # GitHub Actions CI (Python 3.12 + lupa)
 ├── addon.json                    # Манифест аддона Garry's Mod
 ├── LICENSE                       # GNU General Public License v3.0
 ├── lua/                          # Исходный код аддона (autorun + neverwin/*)
 ├── materials/                    # Материалы Chams, логотип и иконки
-├── sound/                        # Встроенные hitsound и killstreak звуки
-└── tests/                        # 120 автоматических Lua юнит-тестов (lupa)
+└── sound/                        # Встроенные hitsound и killstreak звуки
 ```
 
 > Примечание: `cl_visuals.lua` и `cl_esp_extra.lua` в `lua/neverwin/` — прежние модули, не подключаемые загрузчиком (`lua/autorun/neverwin.lua`): соответствующие функции работают в активных модулях.
-
-### Запуск тестов локально
-
-Нужен Python 3.12+ с пакетом [`lupa`](tests/requirements.txt) (Lua 5.1 runtime):
-
-```bash
-pip install -r tests/requirements.txt
-python -m unittest discover -s tests -v
-```
-
-Или через `uv`:
-
-```bash
-uv run --python 3.12 --with lupa==2.8 python -m unittest discover -s tests -v
-```
-
-Тесты выполняют реальный Lua-код модулей аддона с лёгкой заглушкой API Garry's Mod / VGUI и проверяют загрузчик, конфиги и бэкапы `.bak.dat`, импорт/экспорт `NW1:`, поиск и EN/RU локализацию, темы, режимы биндов, Hit Chance, Min Damage, трассеры, Aim Prediction, Manual AA и эффекты. *(Это модульная логическая проверка, не заменяющая запуск на живом клиенте/сервере Source.)*
 
 ---
 

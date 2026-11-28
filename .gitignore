@@ -1,20 +1,5 @@
-# Python / test environment
-.test-deps/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.venv/
-venv/
-
-# Build / local workspace artifacts
-workshop-release/
+# Build / local artifacts
 *.gma
-graphify-out/
-.codex/
-.compare/
-.video-deps/
-.video-review/
-AGENTS.md
 *.bak
 *.bak.dat
 
