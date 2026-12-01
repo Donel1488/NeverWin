@@ -591,8 +591,8 @@ end
 
 local laserMat = Material("effects/laser1")
 
-hook.Add("PostDrawTranslucentRenderables", "weapon_3dbox_render", function(depth, sky)
-    if depth or sky then return end
+hook.Add("PostDrawTranslucentRenderables", "weapon_3dbox_render", function(depth, sky, sky3d)
+    if depth or sky3d then return end
     if not cvarOn("cl_weapon_master_active") then return end
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
@@ -670,13 +670,63 @@ local chams_mats = {
     [4] = Material("neverwin/chams_shield"),
     [5] = Material("neverwin/chams_portal"),
     [6] = Material("neverwin/chams_sphere"),
+    [7] = Material("neverwin/chams_glowrim"),
 }
+local overlayMat = Material("neverwin/chams_overlay")
+
+local lastFresnelPow = -1
+local function setRimParams(mat, rimBoost, phongBoost)
+    if mat and mat.SetFloat and (not mat.IsError or not mat:IsError()) then
+        mat:SetFloat("$rimlightboost", rimBoost)
+        mat:SetFloat("$phongboost", phongBoost)
+    end
+end
+
+local function updateFresnelPower()
+    local pow = math.Clamp(cvarFloat("cl_nw_chams_fresnel", 6), 1, 15)
+    if pow ~= lastFresnelPow then
+        lastFresnelPow = pow
+        setRimParams(chams_mats[7], pow * 1.25, pow)
+        setRimParams(overlayMat, pow, math.max(1.5, pow * 0.65))
+    end
+end
 
 local function chamsMaterial(idx)
     local m = chams_mats[idx]
-    if not m or m:IsError() then return chams_mats[0] end
+    if not m or (m.IsError and m:IsError()) then return chams_mats[0] end
+    if idx == 7 then updateFresnelPower() end
     return m
 end
+
+local function chamsOverlayMaterial()
+    updateFresnelPower()
+    if overlayMat and (not overlayMat.IsError or not overlayMat:IsError()) then return overlayMat end
+    return chamsMaterial(7)
+end
+
+NW.activeRagdolls = NW.activeRagdolls or {}
+local function trackRagdollEnt(ent)
+    if not IsValid(ent) then return end
+    local cls = ent.GetClass and ent:GetClass() or ""
+    if cls == "class C_ClientRagdoll" or cls == "prop_ragdoll" then
+        NW.activeRagdolls[#NW.activeRagdolls + 1] = ent
+        while #NW.activeRagdolls > 24 do table.remove(NW.activeRagdolls, 1) end
+    end
+end
+hook.Add("OnEntityCreated", "nw_ragdoll_watch_add", function(ent)
+    if timer and timer.Simple then
+        timer.Simple(0, function() trackRagdollEnt(ent) end)
+    else
+        trackRagdollEnt(ent)
+    end
+end)
+hook.Add("EntityRemoved", "nw_ragdoll_watch_del", function(ent)
+    for i = #NW.activeRagdolls, 1, -1 do
+        if NW.activeRagdolls[i] == ent or not IsValid(NW.activeRagdolls[i]) then
+            table.remove(NW.activeRagdolls, i)
+        end
+    end
+end)
 
 local function chamsColor(rainbow, r, g, b, offset)
     if rainbow then
@@ -686,45 +736,106 @@ local function chamsColor(rainbow, r, g, b, offset)
     return r, g, b
 end
 
-hook.Add("PostDrawOpaqueRenderables", "nw_esp_chams", function(depth, sky)
-    if depth or sky then return end
+hook.Add("PostDrawOpaqueRenderables", "nw_esp_chams", function(depth, sky, sky3d)
+    if depth or sky3d then return end
     if not cvarOn("cl_weapon_master_active") then return end
 
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
     local doTargets = cvarOn("cl_nw_chams")
+    local doOverlay = cvarOn("cl_nw_chams_overlay")
+    local doRagdolls = cvarOn("cl_nw_ragdoll_chams")
     local doSelf = cvarOn("cl_nw_self_chams") and ply:ShouldDrawLocalPlayer()
-    if not doTargets and not doSelf then return end
+    if not doTargets and not doOverlay and not doRagdolls and not doSelf then return end
+
+    local hidden, visible = espPalette()
+    local alpha = math.Clamp(cvarInt("cl_nw_chams_alpha", 70), 5, 100) / 100
+    if cvarOn("cl_nw_chams_pulse") then alpha = alpha * (0.6 + 0.4 * math.sin(CurTime()*3)) end
+    local xqz = cvarOn("cl_nw_chams_xqz")
+    local fadeRange = 0
+    if cvarOn("cl_nw_chams_fade") then
+        fadeRange = cvarInt("cl_nw_effect_range",0)
+        if fadeRange <= 0 then fadeRange = 4000 end
+    end
+    local origin = ply:GetPos()
+    local targets = (doTargets or doOverlay) and NW.effectTargets(ply, espAllowed) or {}
 
     if doTargets then
-        local hidden, visible = espPalette()
         local mat = chamsMaterial(cvarInt("cl_nw_chams_mat", 0))
-        local alpha = math.Clamp(cvarInt("cl_nw_chams_alpha", 70), 5, 100) / 100
-        if cvarOn("cl_nw_chams_pulse") then alpha = alpha * (0.6 + 0.4 * math.sin(CurTime()*3)) end
-        local xqz = cvarOn("cl_nw_chams_xqz")
-        local fadeRange = 0
-        if cvarOn("cl_nw_chams_fade") then
-            fadeRange = cvarInt("cl_nw_effect_range",0)
-            if fadeRange <= 0 then fadeRange = 4000 end
-        end
-        local origin = ply:GetPos()
-        render.MaterialOverride(mat)
-        for _, ent in ipairs(NW.effectTargets(ply,espAllowed)) do
+        for _, ent in ipairs(targets) do
             if not IsValid(ent) then continue end
             local opacity = alpha
             if fadeRange > 0 then opacity = opacity * math.Clamp(1-origin:Distance(ent:GetPos())/fadeRange,0.1,1) end
+            render.MaterialOverride(mat)
             render.SetBlend(opacity)
             if xqz then
                 local hc = pickModeColor(ply,ent,hidden)
                 render.SetColorModulation(hc.r/255,hc.g/255,hc.b/255)
                 cam.IgnoreZ(true)
                 ent:DrawModel()
+                render.MaterialOverride(mat)
+                render.SetBlend(opacity)
             end
             local vc = pickModeColor(ply,ent,visible)
             render.SetColorModulation(vc.r/255,vc.g/255,vc.b/255)
             cam.IgnoreZ(false)
             ent:DrawModel()
         end
+        cam.IgnoreZ(false)
+        render.MaterialOverride()
+    end
+
+    if doOverlay then
+        local omat = chamsOverlayMaterial()
+        for _, ent in ipairs(targets) do
+            if not IsValid(ent) then continue end
+            local opacity = math.Clamp(alpha + 0.15, 0.25, 1)
+            if fadeRange > 0 then opacity = opacity * math.Clamp(1-origin:Distance(ent:GetPos())/fadeRange,0.15,1) end
+            render.MaterialOverride(omat)
+            render.SetBlend(opacity)
+            if xqz then
+                local hc = pickModeColor(ply,ent,hidden)
+                render.SetColorModulation(hc.r/255,hc.g/255,hc.b/255)
+                cam.IgnoreZ(true)
+                ent:DrawModel()
+                render.MaterialOverride(omat)
+                render.SetBlend(opacity)
+            end
+            local vc = pickModeColor(ply,ent,visible)
+            render.SetColorModulation(vc.r/255,vc.g/255,vc.b/255)
+            cam.IgnoreZ(false)
+            ent:DrawModel()
+        end
+        cam.IgnoreZ(false)
+        render.MaterialOverride()
+    end
+
+    if doRagdolls and #NW.activeRagdolls > 0 then
+        local rxqz = cvarOn("cl_nw_ragdoll_xqz")
+        local rmat = chamsMaterial(cvarInt("cl_nw_chams_mat", 0))
+        for i = #NW.activeRagdolls, 1, -1 do
+            local rag = NW.activeRagdolls[i]
+            if not IsValid(rag) then
+                table.remove(NW.activeRagdolls, i)
+            else
+                local opacity = alpha * 0.85
+                if fadeRange > 0 then opacity = opacity * math.Clamp(1 - origin:Distance(rag:GetPos()) / fadeRange, 0.1, 1) end
+                render.MaterialOverride(rmat)
+                render.SetBlend(opacity)
+                if rxqz then
+                    render.SetColorModulation(hidden.r/255, hidden.g/255, hidden.b/255)
+                    cam.IgnoreZ(true)
+                    rag:DrawModel()
+                    render.MaterialOverride(rmat)
+                    render.SetBlend(opacity)
+                end
+                render.SetColorModulation(visible.r/255, visible.g/255, visible.b/255)
+                cam.IgnoreZ(false)
+                rag:DrawModel()
+            end
+        end
+        cam.IgnoreZ(false)
+        render.MaterialOverride()
     end
 
     if doSelf then
@@ -745,6 +856,309 @@ hook.Add("PostDrawOpaqueRenderables", "nw_esp_chams", function(depth, sky)
     render.MaterialOverride()
     render.SetBlend(1)
     render.SetColorModulation(1, 1, 1)
+end)
+
+NW.shotChams = NW.shotChams or {}
+local lastShotGhostByEnt = {}
+local MAX_SHOT_CHAMS = 14
+local shotBeamMat = Material("effects/laser1")
+local shotGlowMat = Material("sprites/light_glow02_add")
+
+local HITGROUP_BONE_MAP = {
+    [1] = { bone = "ValveBiped.Bip01_Head1",     mins = Vector(-5.2, -5.2, -5.0), maxs = Vector(5.2, 5.2, 6.5) },
+    [2] = { bone = "ValveBiped.Bip01_Spine4",    mins = Vector(-7.5, -7.5, -8.5), maxs = Vector(7.5, 7.5, 8.5) },
+    [3] = { bone = "ValveBiped.Bip01_Spine",     mins = Vector(-7.0, -7.0, -7.5), maxs = Vector(7.0, 7.0, 7.5) },
+    [4] = { bone = "ValveBiped.Bip01_L_Forearm", mins = Vector(-4.2, -4.2, -7.5), maxs = Vector(4.2, 4.2, 7.5) },
+    [5] = { bone = "ValveBiped.Bip01_R_Forearm", mins = Vector(-4.2, -4.2, -7.5), maxs = Vector(4.2, 4.2, 7.5) },
+    [6] = { bone = "ValveBiped.Bip01_L_Calf",    mins = Vector(-4.8, -4.8, -9.0), maxs = Vector(4.8, 4.8, 9.0) },
+    [7] = { bone = "ValveBiped.Bip01_R_Calf",    mins = Vector(-4.8, -4.8, -9.0), maxs = Vector(4.8, 4.8, 9.0) },
+}
+
+local function cloneVec(v)
+    if not v then return Vector(0, 0, 0) end
+    return Vector(v.x or 0, v.y or 0, v.z or 0)
+end
+
+local function captureSkeletonSegments(ent)
+    local segs = {}
+    if ent.LookupBone and ent.GetBonePosition then
+        for _, pair in ipairs(skeleton_map) do
+            local b1, b2 = ent:LookupBone(pair[1]), ent:LookupBone(pair[2])
+            if b1 and b2 then
+                local p1 = ent:GetBonePosition(b1)
+                local p2 = ent:GetBonePosition(b2)
+                if p1 and p2 then
+                    segs[#segs + 1] = { cloneVec(p1), cloneVec(p2) }
+                end
+            end
+        end
+    end
+    if #segs == 0 and ent.GetPos then
+        local base = ent:GetPos()
+        local top = (ent.EyePos and ent:EyePos()) or Vector(base.x, base.y, base.z + 60)
+        local mid = Vector((base.x + top.x) * 0.5, (base.y + top.y) * 0.5, (base.z + top.z) * 0.55)
+        segs[1] = { cloneVec(base), cloneVec(mid) }
+        segs[2] = { cloneVec(mid), cloneVec(top) }
+    end
+    return segs
+end
+
+local function captureHitCapsule(ent, hg, hitPos)
+    hg = tonumber(hg) or 0
+    if ent.GetHitBoxCount and ent.GetHitBoxBone and ent.GetHitBoxBounds and ent.GetBonePosition then
+        local setIdx = (ent.GetHitboxSet and ent:GetHitboxSet()) or 0
+        local count = ent:GetHitBoxCount(setIdx) or 0
+        local best = nil
+        local bestDist = math.huge
+        for hb = 0, count - 1 do
+            local hbg = ent.GetHitBoxHitGroup and ent:GetHitBoxHitGroup(hb, setIdx) or 0
+            local bone = ent:GetHitBoxBone(hb, setIdx)
+            local mins, maxs = ent:GetHitBoxBounds(hb, setIdx)
+            if bone and mins and maxs then
+                local bpos, bang = ent:GetBonePosition(bone)
+                if bpos then
+                    if hg > 0 and hbg == hg then
+                        return { pos = cloneVec(bpos), ang = bang or Angle(0, 0, 0), mins = cloneVec(mins), maxs = cloneVec(maxs) }
+                    end
+                    if hitPos then
+                        local dx, dy, dz = bpos.x - hitPos.x, bpos.y - hitPos.y, bpos.z - hitPos.z
+                        local d2 = dx * dx + dy * dy + dz * dz
+                        if d2 < bestDist then
+                            bestDist = d2
+                            best = { pos = cloneVec(bpos), ang = bang or Angle(0, 0, 0), mins = cloneVec(mins), maxs = cloneVec(maxs) }
+                        end
+                    end
+                end
+            end
+        end
+        if best then return best end
+    end
+
+    local spec = HITGROUP_BONE_MAP[hg] or HITGROUP_BONE_MAP[2]
+    local cpos, cang = nil, Angle(0, 0, 0)
+    if spec and ent.LookupBone and ent.GetBonePosition then
+        local bid = ent:LookupBone(spec.bone)
+        if bid then
+            local bp, ba = ent:GetBonePosition(bid)
+            if bp then cpos, cang = cloneVec(bp), ba or cang end
+        end
+    end
+    if not cpos then
+        if hitPos then
+            cpos = cloneVec(hitPos)
+        elseif hg == 1 and ent.EyePos then
+            cpos = cloneVec(ent:EyePos())
+        elseif ent.WorldSpaceCenter then
+            cpos = cloneVec(ent:WorldSpaceCenter())
+        elseif ent.GetPos then
+            local p = ent:GetPos()
+            cpos = Vector(p.x, p.y, p.z + (hg == 1 and 60 or 38))
+        else
+            cpos = Vector(0, 0, 0)
+        end
+    end
+    return {
+        pos  = cpos,
+        ang  = cang,
+        mins = cloneVec(spec.mins),
+        maxs = cloneVec(spec.maxs),
+    }
+end
+
+function NW.clearShotChams()
+    for i = #NW.shotChams, 1, -1 do
+        local g = NW.shotChams[i]
+        if g and IsValid(g.model) and g.model.Remove then
+            g.model:Remove()
+        end
+        NW.shotChams[i] = nil
+    end
+end
+
+function NW.pushShotChams(ent, kill, hg, hitPos)
+    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_shotchams")) then return false end
+    if NW.isPanic and NW.isPanic() then return false end
+    if cvarOn("cl_nw_shotchams_kill") and not kill then return false end
+    if not IsValid(ent) then return false end
+
+    local mdl = ent.GetModel and ent:GetModel() or nil
+    if type(mdl) ~= "string" or mdl == "" then return false end
+
+    local now = RealTime and RealTime() or CurTime()
+    local idx = ent.EntIndex and ent:EntIndex() or 0
+    if not kill and idx > 0 and lastShotGhostByEnt[idx] and (now - lastShotGhostByEnt[idx]) < 0.07 then
+        return false
+    end
+    if idx > 0 then lastShotGhostByEnt[idx] = now end
+
+    local ghost = nil
+    if ClientsideModel then
+        ghost = ClientsideModel(mdl, RENDERGROUP_TRANSLUCENT)
+        if IsValid(ghost) then
+            if ghost.SetNoDraw then ghost:SetNoDraw(true) end
+            if ghost.SetPos and ent.GetPos then ghost:SetPos(ent:GetPos()) end
+            local ang = (ent.GetRenderAngles and ent:GetRenderAngles())
+                or (ent.EyeAngles and Angle(0, ent:EyeAngles().y, 0))
+                or (ent.GetAngles and ent:GetAngles())
+                or Angle(0, 0, 0)
+            if ghost.SetAngles then ghost:SetAngles(Angle(0, ang.y or 0, 0)) end
+            if ghost.SetSkin and ent.GetSkin then ghost:SetSkin(ent:GetSkin() or 0) end
+            if ghost.SetModelScale and ent.GetModelScale then ghost:SetModelScale(ent:GetModelScale() or 1, 0) end
+            if ghost.SetSequence and ent.GetSequence then ghost:SetSequence(ent:GetSequence() or 0) end
+            if ghost.SetCycle and ent.GetCycle then ghost:SetCycle(ent:GetCycle() or 0) end
+
+            if ent.GetBodyGroups and ent.GetBodygroup and ghost.SetBodygroup then
+                for _, bg in ipairs(ent:GetBodyGroups() or {}) do
+                    if bg and bg.id then ghost:SetBodygroup(bg.id, ent:GetBodygroup(bg.id)) end
+                end
+            end
+            if ent.GetNumPoseParameters and ent.GetPoseParameterName and ent.GetPoseParameter and ghost.SetPoseParameter then
+                for i = 0, (ent:GetNumPoseParameters() or 0) - 1 do
+                    local pname = ent:GetPoseParameterName(i)
+                    if pname and pname ~= "" then
+                        ghost:SetPoseParameter(pname, ent:GetPoseParameter(pname))
+                    end
+                end
+            end
+            if ghost.SetupBones then ghost:SetupBones() end
+        end
+    end
+
+    local bones = captureSkeletonSegments(ent)
+    local capsule = captureHitCapsule(ent, hg, hitPos)
+    if not IsValid(ghost) and #bones == 0 and not capsule then return false end
+
+    local life = math.Clamp(cvarFloat("cl_nw_shotchams_time", 1.5), 0.3, 4.0)
+    NW.shotChams[#NW.shotChams + 1] = {
+        model   = ghost,
+        bones   = bones,
+        capsule = capsule,
+        hg      = tonumber(hg) or 0,
+        born    = now,
+        life    = life,
+        kill    = (kill == true),
+    }
+    while #NW.shotChams > MAX_SHOT_CHAMS do
+        local old = table.remove(NW.shotChams, 1)
+        if old and IsValid(old.model) and old.model.Remove then
+            old.model:Remove()
+        end
+    end
+    if cvarOn("cl_nw_soul_particles") and kill and NW.spawnSoulBurst then
+        NW.spawnSoulBurst(ent, cvarInt("cl_nw_soul_count", 18))
+    end
+    return true
+end
+
+hook.Add("PostDrawTranslucentRenderables", "nw_shot_chams_draw", function(depth, sky, sky3d)
+    if depth or sky3d or #NW.shotChams == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_shotchams")) then
+        NW.clearShotChams()
+        return
+    end
+
+    local now = RealTime and RealTime() or CurTime()
+    local mode = math.Clamp(cvarInt("cl_nw_shotchams_mode", 0), 0, 2)
+    local mat = chamsMaterial(cvarInt("cl_nw_shotchams_mat", 4))
+    local baseAlpha = math.Clamp(cvarInt("cl_nw_shotchams_alpha", 70), 5, 100) / 100
+    local xqz = cvarOn("cl_nw_shotchams_xqz")
+    local rainbow = cvarOn("cl_nw_shotchams_rainbow")
+    local killHl = cvarOn("cl_nw_shotchams_kill_hl")
+    local cr, cg, cb = cvarInt("cl_nw_shotchams_r", 120), cvarInt("cl_nw_shotchams_g", 195), cvarInt("cl_nw_shotchams_b", 255)
+
+    for i = #NW.shotChams, 1, -1 do
+        local item = NW.shotChams[i]
+        local age = item and (now - item.born) or 999
+        if not item or age >= item.life or age < -5 then
+            if item and IsValid(item.model) and item.model.Remove then item.model:Remove() end
+            table.remove(NW.shotChams, i)
+        end
+    end
+    if #NW.shotChams == 0 then return end
+
+    if mode == 0 or mode == 2 then
+        render.MaterialOverride(mat)
+        for i = 1, #NW.shotChams do
+            local item = NW.shotChams[i]
+            if IsValid(item.model) then
+                local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
+                local alpha = baseAlpha * (frac ^ 1.45)
+                local r, g, b
+                if item.kill and killHl then
+                    r, g, b = 255, 72, 96
+                else
+                    r, g, b = chamsColor(rainbow, cr, cg, cb, i * 24)
+                end
+                render.SetColorModulation(r / 255, g / 255, b / 255)
+                if xqz then
+                    render.SetBlend(alpha * 0.65)
+                    cam.IgnoreZ(true)
+                    item.model:DrawModel()
+                end
+                render.SetBlend(alpha)
+                cam.IgnoreZ(false)
+                item.model:DrawModel()
+            end
+        end
+        cam.IgnoreZ(false)
+        render.MaterialOverride()
+        render.SetBlend(1)
+        render.SetColorModulation(1, 1, 1)
+    end
+
+    if mode == 1 or mode == 2 then
+        cam.IgnoreZ(xqz)
+        if mode == 1 and render.DrawBeam then
+            if shotBeamMat and (not shotBeamMat.IsError or not shotBeamMat:IsError()) then
+                render.SetMaterial(shotBeamMat)
+            elseif render.SetColorMaterial then
+                render.SetColorMaterial()
+            end
+            for i = 1, #NW.shotChams do
+                local item = NW.shotChams[i]
+                local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
+                local a = math.floor(255 * baseAlpha * (frac ^ 1.35))
+                local r, g, b = chamsColor(rainbow, cr, cg, cb, i * 24)
+                local glowCol = Color(r, g, b, math.floor(a * 0.35))
+                local coreCol = Color(math.min(255, r + 55), math.min(255, g + 55), math.min(255, b + 55), a)
+                for _, seg in ipairs(item.bones or {}) do
+                    render.DrawBeam(seg[1], seg[2], 3.8, 0, 1, glowCol)
+                    render.DrawBeam(seg[1], seg[2], 1.4, 0, 1, coreCol)
+                end
+            end
+        end
+
+        if render.DrawSprite and shotGlowMat and (not shotGlowMat.IsError or not shotGlowMat:IsError()) then
+            render.SetMaterial(shotGlowMat)
+            for i = 1, #NW.shotChams do
+                local item = NW.shotChams[i]
+                if item.capsule and item.capsule.pos then
+                    local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
+                    local flashCol = (item.kill and killHl)
+                        and Color(255, 78, 98, math.floor(185 * (frac ^ 1.6)))
+                        or Color(255, 218, 90, math.floor(170 * (frac ^ 1.6)))
+                    local sz = 16 * frac + 6
+                    render.DrawSprite(item.capsule.pos, sz, sz, flashCol)
+                end
+            end
+        end
+
+        if render.DrawWireframeBox then
+            for i = 1, #NW.shotChams do
+                local item = NW.shotChams[i]
+                local cap = item.capsule
+                if cap and cap.pos then
+                    local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
+                    local a = math.floor(245 * (frac ^ 1.25))
+                    local boxCol = (item.kill and killHl)
+                        and Color(255, 75, 95, a)
+                        or (item.hg == 1 and Color(255, 218, 80, a) or Color(120, 240, 255, a))
+                    render.DrawWireframeBox(cap.pos, cap.ang or Angle(0, 0, 0), cap.mins, cap.maxs, boxCol, not xqz)
+                end
+            end
+        end
+        cam.IgnoreZ(false)
+    end
 end)
 
 hook.Add("PreDrawHalos", "nw_esp_glow", function()
@@ -818,8 +1232,10 @@ hook.Add("PostDrawPlayerHands", "nw_hands_chams_post", function()
 end)
 
 local vmActive = false
+local inVmOverlay = false
 
 hook.Add("PreDrawViewModel", "nw_vm_chams_pre", function()
+    if inVmOverlay then return end
     if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_chams")) then return end
 
     local r, g, b = chamsColor(cvarOn("cl_nw_vm_rainbow"),
@@ -830,12 +1246,148 @@ hook.Add("PreDrawViewModel", "nw_vm_chams_pre", function()
     vmActive = true
 end)
 
-hook.Add("PostDrawViewModel", "nw_vm_chams_post", function()
-    if not vmActive then return end
-    vmActive = false
-    render.MaterialOverride()
-    render.SetColorModulation(1, 1, 1)
-    render.SetBlend(1)
+hook.Add("PostDrawViewModel", "nw_vm_chams_post", function(vm)
+    if inVmOverlay then return end
+    if vmActive then
+        vmActive = false
+        render.MaterialOverride()
+        render.SetColorModulation(1, 1, 1)
+        render.SetBlend(1)
+    end
+    if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_overlay") and IsValid(vm) then
+        inVmOverlay = true
+        local r, g, b = chamsColor(cvarOn("cl_nw_vm_rainbow"),
+            cvarInt("cl_nw_vm_r", 255), cvarInt("cl_nw_vm_g", 120), cvarInt("cl_nw_vm_b", 80), 180)
+        render.MaterialOverride(chamsOverlayMaterial())
+        render.SetColorModulation(r / 255, g / 255, b / 255)
+        render.SetBlend(math.Clamp(cvarInt("cl_nw_vm_alpha", 100), 15, 100) / 100)
+        vm:DrawModel()
+        render.MaterialOverride()
+        render.SetColorModulation(1, 1, 1)
+        render.SetBlend(1)
+        inVmOverlay = false
+    end
+end)
+
+NW.soulParticles = NW.soulParticles or {}
+local MAX_SOUL_PARTICLES = 160
+local soulLastAuraEmit = 0
+
+function NW.spawnSoulBurst(posOrEnt, count)
+    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return 0 end
+    if NW.isPanic and NW.isPanic() then return 0 end
+    local n = math.Clamp(tonumber(count) or cvarInt("cl_nw_soul_count", 18), 1, 48)
+    local now = RealTime and RealTime() or CurTime()
+    local origin
+    local isEnt = type(posOrEnt) == "table" or (type(posOrEnt) == "userdata" and IsValid(posOrEnt))
+    if isEnt and posOrEnt.GetPos then
+        origin = posOrEnt:GetPos()
+    elseif posOrEnt and posOrEnt.x ~= nil then
+        origin = Vector(posOrEnt.x, posOrEnt.y, posOrEnt.z)
+    end
+    if not origin then return 0 end
+
+    local boneN = (isEnt and posOrEnt.GetBoneCount and posOrEnt:GetBoneCount()) or 0
+    for i = 1, n do
+        local p
+        if isEnt and boneN > 0 and posOrEnt.GetBonePosition then
+            local ok, bp = pcall(posOrEnt.GetBonePosition, posOrEnt, math.random(0, boneN - 1))
+            if ok and bp and bp ~= posOrEnt:GetPos() then p = Vector(bp.x, bp.y, bp.z) end
+        end
+        if not p then
+            p = Vector(origin.x + math.Rand(-16, 16), origin.y + math.Rand(-16, 16), origin.z + math.Rand(10, 62))
+        end
+        NW.soulParticles[#NW.soulParticles + 1] = {
+            x = p.x, y = p.y, z = p.z,
+            vx = math.Rand(-14, 14), vy = math.Rand(-14, 14), vz = math.Rand(38, 86),
+            sz = math.Rand(7, 15),
+            phase = math.Rand(0, 6.28),
+            born = now,
+            life = math.Rand(1.6, 2.6),
+        }
+    end
+    while #NW.soulParticles > MAX_SOUL_PARTICLES do table.remove(NW.soulParticles, 1) end
+    return n
+end
+
+if gameevent and gameevent.Listen then
+    gameevent.Listen("entity_killed")
+    hook.Add("entity_killed", "nw_soul_on_kill", function(data)
+        if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
+        local mode = cvarInt("cl_nw_soul_mode", 0)
+        if mode ~= 0 and mode ~= 2 then return end
+        local vic = data and data.entindex_killed and Entity(data.entindex_killed)
+        local lp = LocalPlayer()
+        if IsValid(vic) and vic ~= lp and IsValid(lp) then
+            local isTgt = (vic:IsPlayer() and cvarOn("cl_nw_esp_players")) or (vic:IsNPC() and cvarOn("cl_nw_esp_npcs"))
+            if isTgt and vic:GetPos():DistToSqr(lp:GetPos()) <= 3500 * 3500 then
+                NW.spawnSoulBurst(vic, cvarInt("cl_nw_soul_count", 18))
+            end
+        end
+    end)
+end
+
+hook.Add("Think", "nw_soul_aura_emit", function()
+    if #NW.soulParticles > 0 and ((NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles"))) then
+        NW.soulParticles = {}
+        return
+    end
+    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
+    local mode = cvarInt("cl_nw_soul_mode", 0)
+    if mode ~= 1 and mode ~= 2 then return end
+    local now = RealTime and RealTime() or CurTime()
+    if now - soulLastAuraEmit < 0.09 then return end
+    soulLastAuraEmit = now
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+    for _, ent in ipairs(NW.effectTargets(ply, espAllowed)) do
+        if IsValid(ent) then NW.spawnSoulBurst(ent, 2) end
+    end
+end)
+
+hook.Add("PostDrawTranslucentRenderables", "nw_soul_particles_draw", function(depth, sky, sky3d)
+    if depth or sky3d or #NW.soulParticles == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then
+        NW.soulParticles = {}
+        return
+    end
+    local now = RealTime and RealTime() or CurTime()
+    local ft = math.Clamp(FrameTime and FrameTime() or 0.016, 0, 0.1)
+    local cr, cg, cb = cvarInt("cl_nw_soul_r", 255), cvarInt("cl_nw_soul_g", 168), cvarInt("cl_nw_soul_b", 64)
+    local rainbow = cvarOn("cl_nw_soul_rainbow")
+    local glowMat = shotGlowMat and (not shotGlowMat.IsError or not shotGlowMat:IsError()) and shotGlowMat
+    local beamMat = shotBeamMat and (not shotBeamMat.IsError or not shotBeamMat:IsError()) and shotBeamMat
+    local posTmp, tailTmp = Vector(0, 0, 0), Vector(0, 0, 0)
+
+    cam.IgnoreZ(true)
+    for i = #NW.soulParticles, 1, -1 do
+        local p = NW.soulParticles[i]
+        local age = now - p.born
+        if age >= p.life then
+            table.remove(NW.soulParticles, i)
+        else
+            local frac = 1 - (age / p.life)
+            local curl = math.sin(now * 3.8 + p.phase) * 18
+            p.x = p.x + (p.vx + curl) * ft
+            p.y = p.y + (p.vy - curl * 0.7) * ft
+            p.z = p.z + p.vz * ft
+            local r, g, b = chamsColor(rainbow, cr, cg, cb, i * 18)
+            local a = math.floor(235 * (frac ^ 1.25))
+            posTmp.x, posTmp.y, posTmp.z = p.x, p.y, p.z
+            tailTmp.x, tailTmp.y, tailTmp.z = p.x, p.y, p.z - 12 * frac
+            if beamMat then
+                render.SetMaterial(beamMat)
+                render.DrawBeam(posTmp, tailTmp, 2.2 * frac, 0, 1, Color(r, g, b, math.floor(a * 0.6)))
+            end
+            if glowMat then
+                render.SetMaterial(glowMat)
+                local sz = p.sz * (0.5 + 0.5 * frac)
+                render.DrawSprite(posTmp, sz, sz, Color(r, g, b, a))
+                render.DrawSprite(posTmp, sz * 0.4, sz * 0.4, Color(255, 255, 255, a))
+            end
+        end
+    end
+    cam.IgnoreZ(false)
 end)
 
 local ESP_PREFIXES = { "esp_font_roboto_", "esp_font_arial_", "esp_font_tahoma_",

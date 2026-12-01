@@ -5,6 +5,7 @@ local persistentCvars = {
     cl_nw_language = true,
     cl_nw_changelog = true,
     cl_nw_ui_theme = true,
+    cl_nw_ui_nl_compact = true,
     cl_nw_ui_rainbow = true,
     cl_nw_ui_r = true,
     cl_nw_ui_g = true,
@@ -16,6 +17,20 @@ local persistentCvars = {
     cl_nw_ui_h = true,
     cl_nw_ui_x = true,
     cl_nw_ui_y = true,
+    cl_nw_menu_hat = true,
+    cl_nw_menu_snow = true,
+    cl_nw_menu_garland = true,
+    cl_nw_menu_garland_mode = true,
+    cl_nw_menu_tree = true,
+    cl_nw_ny_widget = true,
+    cl_nw_ny_x = true,
+    cl_nw_ny_y = true,
+    cl_nw_ny_breath = true,
+    cl_nw_ny_footprints = true,
+    cl_nw_ny_frost_vm = false,
+    cl_nw_holiday_sounds = true,
+    cl_nw_holiday_vol = true,
+    cl_nw_watermark_hat = true,
     cl_nw_watermark_brand = true,
     cl_nw_watermark_version = true,
     cl_nw_watermark_name = true,
@@ -118,6 +133,12 @@ keybinds = {
     { label = "Manual AA right", bind = "cl_nw_bind_manual_right", cvar = "cl_nw_aa_manual", val = 2 },
     { label = "Force body aim", bind = "cl_nw_bind_force_body", cvar = "cl_nw_force_body" },
     { label = "Manual AA back", bind = "cl_nw_bind_manual_back", cvar = "cl_nw_aa_manual", val = 3 },
+    { label = "Freestanding",  bind = "cl_nw_bind_freestand",   cvar = "cl_nw_aa_freestand" },
+    { label = "Penetration dot", bind = "cl_nw_bind_pendot",    cvar = "cl_nw_pendot" },
+    { label = "Shot chams",    bind = "cl_nw_bind_shotchams",   cvar = "cl_nw_shotchams" },
+    { label = "Min damage override", bind = "cl_nw_bind_dmg_ovr", cvar = "cl_nw_min_damage_ovr_on" },
+    { label = "Hit Chance override", bind = "cl_nw_bind_hc_ovr",  cvar = "cl_nw_hitchance_ovr_on" },
+    { label = "Soul particles",      bind = "cl_nw_bind_souls",   cvar = "cl_nw_soul_particles" },
     { label = "Panic / Clean screen", bind = "cl_nw_bind_panic", cvar = "cl_nw_panic" },
 }
 
@@ -498,6 +519,17 @@ CreateConVar("cl_nw_ui_h",       "620", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ui_x",       "-1",  {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ui_y",       "-1",  {FCVAR_ARCHIVE})
 
+CreateConVar("cl_nw_menu_hat", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_watermark_hat", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_snow", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_garland", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_garland_mode", "0", {FCVAR_ARCHIVE}, "0: accent, 1: running, 2: twinkle, 3: rainbow", 0, 3)
+CreateConVar("cl_nw_menu_tree", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_widget", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_x", "-1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_y", "14", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_holiday_sounds", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_holiday_vol", "45", {FCVAR_ARCHIVE}, "Holiday UI sounds volume (%)", 0, 100)
 CreateConVar("cl_nw_watermark_brand", "1", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_watermark_version", "1", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_watermark_name",    "1",   {FCVAR_ARCHIVE})
@@ -509,10 +541,10 @@ CreateConVar("cl_nw_watermark_logo",    "1",   {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_changelog",      "1",   {FCVAR_ARCHIVE})
 
 CreateConVar("cl_nw_ind",           "0",   {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_ind_style",     "0",   {FCVAR_ARCHIVE}, "0: classic, 1: skeet beta", 0, 1)
+CreateConVar("cl_nw_ind_style",     "0",   {FCVAR_ARCHIVE}, "0: classic, 1: side pills", 0, 1)
 CreateConVar("cl_nw_ind_y",         "80",  {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ind_target",    "1",   {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_speedo_kz",     "1",   {FCVAR_ARCHIVE}, "CS:GO KZ velocity delta, pre-speed and sync", 0, 1)
+CreateConVar("cl_nw_speedo_kz",     "1",   {FCVAR_ARCHIVE}, "KZ velocity delta, pre-speed and sync", 0, 1)
 
 CreateConVar("cl_nw_hitmarker",      "0",  {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_hitmarker_dmg",  "1",  {FCVAR_ARCHIVE})
@@ -683,3 +715,78 @@ CreateConVar("cl_nw_effect_range", "0", {FCVAR_ARCHIVE}, "Chams and Glow range, 
 CreateConVar("cl_nw_effect_limit", "0", {FCVAR_ARCHIVE}, "Nearest Chams and Glow targets, 0 unlimited", 0, 64)
 CreateConVar("cl_nw_chams_fade", "0", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_glow_focus", "0", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_shotchams",         "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_mode",    "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_kill",    "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_kill_hl", "1",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_mat",     "4",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_time",    "1.5", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_alpha",   "70",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_xqz",     "1",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_rainbow", "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_r",       "120", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_g",       "195", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_shotchams_b",       "255", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_ny_breath",     "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_footprints", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_frost_vm",   "0", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_aa_freestand",   "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_autopeek_style", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_pendot",         "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_pendot_dmg",     "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_pendot_size",    "4", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_ui_nl_compact",  "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_speedo_style",   "2", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_speedo_y",       "76", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_chams_overlay",  "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_chams_fresnel",  "6", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_vm_overlay",     "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ragdoll_chams",  "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ragdoll_xqz",    "0", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_soul_particles", "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_mode",      "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_count",     "18",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_rainbow",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_r",         "255", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_g",         "168", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_soul_b",         "64",  {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_scope_overlay",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_len",       "160", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_gap",       "14",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_thick",     "1",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_dyn",       "1",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_fov_scale", "100", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_instant",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_show_vm",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_rainbow",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_r",         "215", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_g",         "235", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_scope_b",         "255", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_vis_nopunch",    "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_vis_noshake",    "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_vis_novmrecoil", "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_rem_flash",      "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_rem_smoke",      "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_rem_decals",     "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_rem_postproc",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ragdoll_phys",   "0",   {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ragdoll_force",  "250", {FCVAR_ARCHIVE})
+
+CreateConVar("cl_nw_min_damage_ovr_on", "0",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_min_damage_ovr",    "5",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_hitchance_ovr_on",  "0",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_hitchance_ovr",     "35", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_autostop_land",     "0",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_fastladder",        "0",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_autogrenade",       "0",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_autogrenade_dmg",   "45", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_grenade_prox",      "1",  {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_sndesp_weapons",    "1",  {FCVAR_ARCHIVE})

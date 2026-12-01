@@ -91,8 +91,8 @@ hook.Add("Think", "nw_trail_sample", function()
     while #trailPts > maxn do table.remove(trailPts, 1) end
 end)
 
-hook.Add("PostDrawTranslucentRenderables", "nw_trail_draw", function(depth, sky)
-    if depth or sky then return end
+hook.Add("PostDrawTranslucentRenderables", "nw_trail_draw", function(depth, sky, sky3d)
+    if depth or sky3d then return end
     local n = #trailPts
     if n < 2 then return end
     if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_trail")) then return end

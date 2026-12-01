@@ -3,7 +3,28 @@ local draw = NW.localizedDraw()
 
 NW.changelog = {
     {
-        ver = "2.4", date = "23.11.2026", title = "Update 2.4",
+        ver = "2.5W", date = "01.12.2026", title = "2.5W — New Year",
+        titleRu = "2.5W — Новый год",
+        items = {
+            "Redesigned the menu with a studio layout: full-height categorized sidebar with player profile card and clean borderless logo, top search & one-click config bar, segmented sub-tab pills, default-expanded Aimbot card (with FOV radius & Smoothing speed directly accessible), signature Neverwin Dark Navy theme (#7), and compact inline ⚙ gear & color swatch pop-downs on toggles (Settings > Shape).",
+            "Added a Floating graph speedometer mode (Misc > HUD): frameless center-bottom velocity readout with smooth acceleration tinting, takeoff pre-speed, edge-faded curve, jump-tick markers, WASD keys and live Strafe Sync %.",
+            "Added Shot chams / Hit ghost & Hit capsule (ESP > Chams): captures a fading 3D model snapshot, neon skeleton and struck-bone wireframe capsule on hit or kill, with material, XQZ, duration, kill highlight and keybind options.",
+            "Added Freestanding Anti-Aim (Rage > Anti-aim): automatically hides your head behind nearby wall corners relative to enemies while preserving Jitter and Manual AA priority, with FS indicator support.",
+            "Upgraded Auto Peek visuals with a Tether & aura style (Rage > Movement): state-reactive 3D aura ring, orbiting sparks and an elastic neon tether to your feet.",
+            "Added a Penetration & target dot (World > Crosshair): live color-coded center pixel indicator (target / penetrable thin cover / blocked wall) with optional estimated damage.",
+            "Added universal inline keybind & value-override popups on any toggle, slider or dropdown (right-click or keycap icon): supports Toggle/Hold mode, custom New value override, multiple binds per setting, Show in Binds toggle, and Keybinds HUD display.",
+            "Upgraded Chams (ESP > Chams): added Glow Rim shader material, Fresnel rim power slider, Overlay rim glow over native skins (players & viewmodel), Ragdoll chams, and rising Soul particles on kills or as a target aura.",
+            "Added Custom Scope Overlay with outward gradient lines (World > Crosshair), Scope zoom scale, Instant scope, Show weapon in scope, and client Visual recoil / World removals / Ragdoll physics controls (Misc > Camera & World > Removals).",
+            "Added Min damage override & Hit Chance override (with keybinds & HUD indicators), On-land auto stop, Fast ladder, Auto grenade release, proximity danger arrows (event-driven projectile tracker), and Sound ESP reload/weapon rings.",
+            "Fixed Double Tap & Autofire: eliminated phantom shots after reloading, fixed Autofire stalling after reload animations, synchronized the bonus shot with client Silent aim and Anti-Aim suppression, and added clean 1-tick attack release for semi-auto and HL2 weapons.",
+            "Fixed Auto Scope on semi-auto and bolt-action sniper rifles: added automatic multi-stage zoom exit (SCAR-20, G3SG1, SSG 08 / SG 008, AWP) when a target dies or leaves sight, immediate post-shot unscope during long bolt cycles, Hold-ADS vs Toggle-Scope detection, and fixed static SWEP.Scoped false positives on TFA / M9K / CS:S weapons.",
+            "Added Santa hats for the menu logo and watermark avatar, snowfall while the menu is open, animated four-mode menu garland, sidebar Christmas tree for active features, and the Winter theme with frosted corners.",
+            "Added a draggable New Year countdown with fireworks on January 1, holiday menu sounds with volume control, the Ice Burst kill effect, and Blizzard styles for the player aura and trail.",
+            "Added optional Frost breath, melting Snow footprints and Frosty weapon & hands overlay (disabled by default in Settings > Theme > New Year).",
+        },
+    },
+    {
+        ver = "2.4", date = "25.11.2026", title = "Update 2.4",
         items = {
             "Choose a saved profile from the Config dropdown. Load, update or delete the selected profile. Confirming Update saves current settings to the same profile and keeps a backup.",
             "Select personal WAV, MP3 or OGG hit sounds from the nw_hitsounds folder. Open the menu with the neverwin console command.",
@@ -15,8 +36,8 @@ NW.changelog = {
             "Added the Sky lightning kill effect (Weapon > Killstreak).",
             "Menu UX upgrade: added a Favorites tab with a matching monochrome star icon and clickable ★ pinning on controls (saved to nw_favorites.json), and replaced < > cyclers with styled dropdown menus across all selectors.",
             "Added Panic / Clean screen toggle and keybind (Binds > Keys): instantly hides all visuals, HUD overlays, watermark and open menu, restoring everything on the next press.",
-            "Added Gamesense / Skeet (beta) combat indicators style (Misc > HUD), anchored above the HP bar with custom monochrome icons and a circular FAKE desync ring.",
-            "Upgraded Speedometer and Jump stats with a CS:GO KZ/Bhop mode: green/red acceleration coloring, takeoff pre-speed, live mid-air Strafe Sync % and gain/loss colored speed graph.",
+            "Added a Side pills (icons) combat indicators style (Misc > HUD), anchored above the HP bar with custom monochrome icons and a circular FAKE desync ring.",
+            "Upgraded Speedometer and Jump stats with a KZ/Bhop mode: green/red acceleration coloring, takeoff pre-speed, live mid-air Strafe Sync % and gain/loss colored speed graph.",
             "Unified the under-crosshair HUD stack: Speedometer, Hit Chance, Min Damage, Manual AA, Rage diagnostics and classic Indicators now share vertical layout slots and no longer overlap.",
         },
     },
@@ -137,6 +158,23 @@ NW.changelog = {
 }
 
 NW.changelogRu = {
+    ["2.5W"] = {
+        "Меню переработано в студийном макете: полноразмерный левый сайдбар с категориями, карточкой профиля и чистым логотипом без обводки, верхняя панель с поиском и сохранением конфига в один клик, капсульные подвкладки, раскрытая по умолчанию карточка Aimbot (с прямым доступом к радиусу FOV и плавности), фирменная тема Neverwin (#7) и компактные строки с шестерёнкой ⚙ и палитрой прямо на переключателях (Настройки → Форма).",
+        "Добавлен режим спидометра «Парящий график» (Разное → HUD): безрамочный центральный индикатор скорости с плавной окраской разгона, предскоростью (pre), растворяющимся по краям графиком, метками прыжков, клавишами WASD и живым Strafe Sync %.",
+        "Добавлен Shot chams / Слепок попадания и капсула кости (ESP → Чамсы): оставляет растворяющийся 3D-силуэт модели, неоновый скелет и подсветку пробитой кости при попадании или убийстве (с выбором материала, XQZ, длительности, подсветки фрага и биндом).",
+        "Добавлен Freestanding Anti-Aim (Rage → Anti-aim): автоматически прячет голову за ближайший угол стены относительно врагов с сохранением Jitter, приоритета Manual AA и индикатором FS.",
+        "Обновлён визуал Auto Peek в стиле «Нить и аура» (Rage → Движение): реактивное 3D-кольцо с орбитальными искрами и эластичная неоновая нить до ног игрока.",
+        "Добавлен индикатор прострела и цели (Мир → Прицел): центральная пиксельная точка с живой цветовой индикацией (цель / пробиваемая преграда / глухая стена) и выводом расчётного урона.",
+        "Добавлена универсальная система биндов и подмены значений прямо на элементах меню (ПКМ или иконка клавиши на любом переключателе, ползунке или списке): режим Toggle/Hold, задаваемое «Новое значение», несколько биндов на одну настройку, тумблер показа в списке и вывод в виджете Keybinds.",
+        "Обновлены чамсы (ESP → Чамсы): добавлен материал «Свечение по краям», ползунок силы контура Френеля, контурное свечение поверх родного скина (игроки и оружие), чамсы на трупах и восходящие частицы душ при убийстве или в виде ауры целей.",
+        "Добавлены кастомный оверлей прицела с градиентными линиями (Мир → Прицел), масштаб зума, мгновенный зум, отображение оружия в прицеле, а также снятие визуальной отдачи, тряски экрана, удаления мира (ослепление, дым, декали, постобработка) и физика трупов.",
+        "Добавлены подмена мин. урона и шанса попадания (с биндами и индикацией в HUD), автостоп при приземлении, быстрая лестница, автосброс гранаты по урону, стрелки опасных гранат (событийный трекинг без сканирования ents.GetAll) и кольца перезарядки в Sound ESP.",
+        "Исправлены Double Tap и Autofire: устранён холостой выстрел после перезарядки, исправлена остановка Autofire из-за остаточной анимации перезарядки, второй выстрел синхронизирован с клиентским Silent aim и подавлением Anti-Aim, а для полуавтоматов и стандартного оружия HL2 добавлен чистый сброс атаки между выстрелами.",
+        "Исправлен Auto Scope на полуавтоматических и болтовых винтовках: добавлен автоматический многоступенчатый выход из прицела (SCAR-20, G3SG1, SSG 08 / SG 008, AWP) после убийства или потери цели, мгновенный выход из зума после выстрела на болтовках, разделение режимов удержания и переключения прицела, а также исправлено ложное определение зума на базах TFA / M9K / CS:S.",
+        "Добавлены шапки Деда Мороза на логотипе меню и аватаре в ватермарке, снегопад при открытом меню, анимированная гирлянда с четырьмя режимами, ёлочка активных функций в сайдбаре и тема Winter с инеем по углам.",
+        "Добавлены перетаскиваемый отсчёт до Нового года с фейерверком 1 января, праздничные звуки меню с регулировкой громкости, эффект убийства «Ледяной взрыв» и стиль «Вьюга» для ауры и следа игрока.",
+        "Добавлены морозное дыхание, тающие снежные следы и иней на оружии и руках (по умолчанию выключены в Настройки → Тема → Новый год).",
+    },
     ["2.4"] = {
         "В разделе конфигов можно выбрать профиль из выпадающего списка. Доступны загрузка, обновление и удаление выбранного профиля. После подтверждения обновление записывает текущие настройки под прежним именем и сохраняет резервную копию.",
         "Можно выбрать личные звуки попадания из папки nw_hitsounds (WAV, MP3 и OGG). Команда для открытия меню — neverwin.",
@@ -148,8 +186,8 @@ NW.changelogRu = {
         "Добавлен эффект убийства «Молния с неба» (Оружие → Серия убийств).",
         "Обновление интерфейса меню: добавлена вкладка «Избранное» с монохромной иконкой звезды и закреплением настроек кнопкой ★ (сохраняется в nw_favorites.json), а переключатели < > во всех выборах заменены на выпадающие меню.",
         "Добавлена функция и бинд «Паника / Чистый экран» (Бинды → Клавиши): мгновенно скрывает все визуалы, HUD-виджеты, ватермарку и открытое меню, и возвращает всё обратно повторным нажатием.",
-        "Добавлен стиль боевых индикаторов Gamesense / Skeet (beta) в Разное → HUD: располагается над полосой здоровья, использует монохромные иконки и круговой индикатор рассинхронизации FAKE.",
-        "Обновлены спидометр и статистика прыжков в стиле CS:GO KZ/Bhop: подсветка ускорения зелёным/красным, предскорость отрыва (Pre), живой процент Strafe Sync в воздухе и цветной график прироста/потери скорости.",
+        "Добавлен стиль боевых индикаторов «Боковые плашки (с иконками)» в Разное → HUD: располагается над полосой здоровья, использует монохромные иконки и круговой индикатор рассинхронизации FAKE.",
+        "Обновлены спидометр и статистика прыжков в стиле KZ/Bhop: подсветка ускорения зелёным/красным, предскорость отрыва (Pre), живой процент Strafe Sync в воздухе и цветной график прироста/потери скорости.",
         "Объединён стек центрального HUD под прицелом: спидометр, Hit Chance, Min Damage, Manual AA, диагностика Rage и классические индикаторы теперь выстраиваются друг под другом без наложений.",
     },
     ["2.3"] = {
@@ -324,7 +362,7 @@ function NW.openChangelog()
         local head = vgui.Create("DLabel", scroll)
         head:SetFont("nw_ui_tab")
         head:SetTextColor(sk.accent)
-        local title = NW.language() == "ru" and (NW.L("Update") .. " " .. tostring(entry.ver)) or entry.title
+        local title = NW.language() == "ru" and (entry.titleRu or (NW.L("Update") .. " " .. tostring(entry.ver))) or entry.title
         head:SetText((title or ("Update " .. tostring(entry.ver))) .. "   " .. tostring(entry.date or ""))
         head:SetTall(26)
         head:Dock(TOP)

@@ -52,7 +52,6 @@ hook.Add("HUDPaint", "nw_spectator_list", function()
     local x, y = NW.dragHelper.Step(st, "cl_nw_specs_x", "cl_nw_specs_y", w, h, 20, 300)
     local acc = NW.skin.accent
     local alpha = math.Clamp(cvarInt("cl_nw_specs_alpha", 80), 0, 100) / 100 * 235
-
     draw.RoundedBox(6, x, y, w, h, Color(14, 14, 20, alpha))
     surface.SetDrawColor(acc.r, acc.g, acc.b, 200)
     surface.DrawRect(x, y, w, 2)

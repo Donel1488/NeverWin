@@ -69,7 +69,7 @@ hook.Add("HUDPaint", "nw_watermark", function()
     local show_logo = cvarOn("cl_nw_watermark_logo")
     local brandParts = {}
     if cvarOn("cl_nw_watermark_brand") then brandParts[#brandParts + 1] = "neverwin" end
-    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.4") end
+    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.5W") end
     local brand = table.concat(brandParts, "  /  ")
     if #items == 0 and not show_logo and brand == "" then return end
 
@@ -145,6 +145,7 @@ hook.Add("HUDPaint", "nw_watermark", function()
             local ay = y + (h - it.iw) / 2
             draw.RoundedBox(12, cx - 1, ay - 1, it.iw + 2, it.iw + 2, wcol)
             drawAvatar(ply, cx, ay, it.iw)
+            if cvarOn("cl_nw_watermark_hat") then NW.drawHolidayHat(cx - 1, ay - 12, 23) end
         else
             it.icon(cx, y + (h - 14) / 2, wcol)
         end
@@ -305,20 +306,20 @@ surface.CreateFont("nw_ind_small", { font = "Tahoma", size = 12, weight = 700, a
 do
     local cache = { t = 0 }
     local AA_STYLES = { [0] = "BACK", [1] = "JITTER", [2] = "SIDE", [3] = "RANDOM" }
-    surface.CreateFont("nw_skeet_font",  { font = "Verdana", size = 24, weight = 800, antialias = true })
-    surface.CreateFont("nw_skeet_small", { font = "Verdana", size = 14, weight = 700, antialias = true })
+    surface.CreateFont("nw_pill_font",  { font = "Verdana", size = 24, weight = 800, antialias = true })
+    surface.CreateFont("nw_pill_small", { font = "Verdana", size = 14, weight = 700, antialias = true })
 
     local HITBOX_NAMES = { [0] = "HEAD", [1] = "CHEST", [2] = "STOMACH", [3] = "CLOSEST", [4] = "AUTO" }
     local OUT       = Color(0, 0, 0, 220)
     local GREEN     = Color(120, 255, 140)
     local ORANGE    = Color(255, 170, 70)
-    local SKEET_GRN = Color(152, 232, 48)
-    local SKEET_RED = Color(245, 86, 72)
-    local SKEET_YLW = Color(245, 206, 76)
-    local SKEET_WHT = Color(235, 240, 246)
-    local SKEET_ICE = Color(138, 212, 252)
+    local PILL_GRN  = Color(152, 232, 48)
+    local PILL_RED  = Color(245, 86, 72)
+    local PILL_YLW  = Color(245, 206, 76)
+    local PILL_WHT  = Color(235, 240, 246)
+    local PILL_ICE  = Color(138, 212, 252)
 
-    local function drawSkeetGradient(x, y, w, h)
+    local function drawPillGradient(x, y, w, h)
         local steps = 16
         local sw = math.ceil(w / steps)
         for i = 0, steps - 1 do
@@ -331,18 +332,18 @@ do
         end
     end
 
-    local skeetMats = {}
-    local function getSkeetMat(kind)
-        local m = skeetMats[kind]
+    local pillMats = {}
+    local function getPillMat(kind)
+        local m = pillMats[kind]
         if m == nil then
-            m = Material("nw_skeet/" .. kind .. ".png", "smooth mips")
+            m = Material("nw_hud/" .. kind .. ".png", "smooth mips")
             if m and m.IsError and m:IsError() then m = false end
-            skeetMats[kind] = m
+            pillMats[kind] = m
         end
         return m
     end
 
-    local function drawSkeetIcon(kind, x, y, col, barFrac, rowH)
+    local function drawPillIcon(kind, x, y, col, barFrac, rowH)
         local cx, cy = x + 10, y + (rowH or 30) / 2
         if kind == "fake" then
             local r = 7.5
@@ -362,9 +363,19 @@ do
                 surface.DrawLine(x0 + 0.5, y0 + 0.5, x1 + 0.5, y1 + 0.5)
             end
             return
+        elseif kind == "fs" then
+            local side = NW.freestandSide or 0
+            surface.SetDrawColor(0, 0, 0, 210)
+            surface.DrawRect(cx - 7 + 1, cy - 7 + 1, 14, 3)
+            surface.SetDrawColor(col.r, col.g, col.b, 255)
+            surface.DrawRect(cx - 7, cy - 7, 14, 3)
+            local wx = side > 0 and (cx + 4) or (cx - 7)
+            surface.DrawRect(wx, cy - 7, 3, 14)
+            draw.RoundedBox(3, cx - 2, cy - 1, 5, 5, col)
+            return
         end
 
-        local mat = getSkeetMat(kind)
+        local mat = getPillMat(kind)
         if mat then
             local sz = (rowH and rowH < 26) and 14 or 18
             local ix, iy = math.floor(cx - sz / 2), math.floor(cy - sz / 2)
@@ -405,6 +416,7 @@ do
         if NW.drawCenterDamage then NW.drawCenterDamage(ply, drawRow) end
         if NW.drawCenterManualDirection then NW.drawCenterManualDirection(drawRow) end
         if NW.drawCenterDiagnostics then NW.drawCenterDiagnostics(ply, drawRow) end
+        if NW.lua and NW.lua.drawCenterRows then NW.lua.drawCenterRows(drawRow) end
         if not cvarOn("cl_nw_ind") then return end
 
         local now    = CurTime()
@@ -427,40 +439,48 @@ do
             local items = {}
             if cvarOn("cl_weapon_doubletap") then
                 local ready = ply:GetNWFloat("nw_dt_ready", 0) <= now
-                items[#items + 1] = { icon = "dt", text = "DT", col = ready and SKEET_GRN or SKEET_RED }
+                items[#items + 1] = { icon = "dt", text = "DT", col = ready and PILL_GRN or PILL_RED }
             end
             if cvarOn("cl_nw_force_body") then
-                items[#items + 1] = { icon = "baim", text = "BAIM", col = SKEET_GRN }
+                items[#items + 1] = { icon = "baim", text = "BAIM", col = PILL_GRN }
             end
             if NW.realAng then
                 local delta = NW.lastAA and math.abs(math.NormalizeAngle(NW.lastAA.y - NW.realAng.y)) or 0
                 local frac = math.Clamp(delta / 180, 0, 1)
-                local col = frac >= 0.6 and SKEET_GRN or (frac >= 0.3 and SKEET_YLW or SKEET_RED)
+                local col = frac >= 0.6 and PILL_GRN or (frac >= 0.3 and PILL_YLW or PILL_RED)
                 local spinning = cvarOn("cl_nw_spinbot")
                 items[#items + 1] = { icon = spinning and "spin" or "fake", text = spinning and "SPIN" or "FAKE", col = col, bar = frac }
             end
+            if cvarOn("cl_nw_aa_freestand") then
+                local side = NW.freestandSide or 0
+                local fsActive = side ~= 0
+                items[#items + 1] = { icon = "fs", text = side < 0 and "FS L" or (side > 0 and "FS R" or "FS"), col = fsActive and PILL_GRN or PILL_YLW }
+            end
             if cvarOn("cl_nw_autopeek") then
-                items[#items + 1] = { icon = "peek", text = "PEEK", col = SKEET_ICE }
+                items[#items + 1] = { icon = "peek", text = "PEEK", col = PILL_ICE }
             end
             if aim_on then
                 local mode = ({ [0] = "SILENT", [1] = "LEGIT", [2] = "MAGIC" })[cvarInt("cl_weapon_aimbot_mode", 0)] or "SILENT"
-                local col = cache.name and (cache.vis and SKEET_GRN or SKEET_YLW) or SKEET_WHT
+                local col = cache.name and (cache.vis and PILL_GRN or PILL_YLW) or PILL_WHT
                 items[#items + 1] = { icon = "aim", text = mode, col = col }
                 if cvarOn("cl_nw_ind_target") and cache.name then
-                    items[#items + 1] = { icon = "aim", text = string.upper(string.sub(cache.name, 1, 14)) .. " " .. cache.hp, col = cache.vis and SKEET_GRN or SKEET_YLW, small = true }
+                    items[#items + 1] = { icon = "aim", text = string.upper(string.sub(cache.name, 1, 14)) .. " " .. cache.hp, col = cache.vis and PILL_GRN or PILL_YLW, small = true }
                 end
             end
-            if cvarOn("cl_weapon_autofire") then items[#items + 1] = { icon = "autofire", text = "AUTOFIRE", col = SKEET_GRN } end
-            if cvarOn("cl_nw_autoscope") then items[#items + 1] = { icon = "scope", text = "SCOPE", col = SKEET_WHT } end
-            local minDmg = cvarInt("cl_nw_min_damage", 0)
-            if minDmg > 0 then items[#items + 1] = { icon = "dmg", text = "DMG " .. minDmg, col = SKEET_YLW } end
-            if cvarOn("cl_nw_hitchance") then
-                items[#items + 1] = { icon = "hc", text = "HC " .. cvarInt("cl_nw_hitchance_min", 60) .. "%", col = SKEET_ICE }
+            if cvarOn("cl_weapon_autofire") then items[#items + 1] = { icon = "autofire", text = "AUTOFIRE", col = PILL_GRN } end
+            if cvarOn("cl_nw_autoscope") then items[#items + 1] = { icon = "scope", text = "SCOPE", col = PILL_WHT } end
+            local minDmg = NW.activeMinDamage and NW.activeMinDamage() or cvarInt("cl_nw_min_damage", 0)
+            local dmgOvr = cvarOn("cl_nw_min_damage_ovr_on")
+            if minDmg > 0 then items[#items + 1] = { icon = "dmg", text = (dmgOvr and "DMG OVR " or "DMG ") .. minDmg, col = dmgOvr and PILL_GRN or PILL_YLW } end
+            local hcOvr = cvarOn("cl_nw_hitchance_ovr_on")
+            if cvarOn("cl_nw_hitchance") or hcOvr then
+                local hcVal = NW.activeHitChanceMin and NW.activeHitChanceMin() or cvarInt("cl_nw_hitchance_min", 60)
+                items[#items + 1] = { icon = "hc", text = (hcOvr and "HC OVR " or "HC ") .. hcVal .. "%", col = hcOvr and PILL_GRN or PILL_ICE }
             end
-            if cvarOn("cl_weapon_triggerbot") then items[#items + 1] = { icon = "trig", text = "TRIG", col = SKEET_WHT } end
-            if cvarOn("cl_nw_autostop") then items[#items + 1] = { icon = "stop", text = "STOP", col = SKEET_WHT } end
-            if cvarOn("cl_nw_slowwalk") then items[#items + 1] = { icon = "slow", text = "SLOW", col = SKEET_ICE } end
-            if cvarOn("cl_nw_rage_bhop") then items[#items + 1] = { icon = "bhop", text = "BHOP", col = SKEET_GRN } end
+            if cvarOn("cl_weapon_triggerbot") then items[#items + 1] = { icon = "trig", text = "TRIG", col = PILL_WHT } end
+            if cvarOn("cl_nw_autostop") then items[#items + 1] = { icon = "stop", text = "STOP", col = PILL_WHT } end
+            if cvarOn("cl_nw_slowwalk") then items[#items + 1] = { icon = "slow", text = "SLOW", col = PILL_ICE } end
+            if cvarOn("cl_nw_rage_bhop") then items[#items + 1] = { icon = "bhop", text = "BHOP", col = PILL_GRN } end
 
             if #items == 0 then return end
 
@@ -468,16 +488,16 @@ do
             local offset = cvarInt("cl_nw_ind_y", 80)
             local y = math.Clamp(ScrH() - 102 - math.max(0, offset - 80) * 0.5, 120, ScrH() - 96)
             for _, it in ipairs(items) do
-                local font = it.small and "nw_skeet_small" or "nw_skeet_font"
+                local font = it.small and "nw_pill_small" or "nw_pill_font"
                 local rowH = it.small and 22 or 30
                 surface.SetFont(font)
                 local tw = surface.GetTextSize(it.text)
                 local pillW = math.max(96, tw + 56)
                 y = y - rowH - 4
-                drawSkeetGradient(x, y, pillW, rowH)
+                drawPillGradient(x, y, pillW, rowH)
                 surface.SetDrawColor(it.col.r, it.col.g, it.col.b, 215)
                 surface.DrawRect(x, y + 3, 2, rowH - 6)
-                drawSkeetIcon(it.icon, x + 7, y, it.col, it.bar, rowH)
+                drawPillIcon(it.icon, x + 7, y, it.col, it.bar, rowH)
                 draw.SimpleText(it.text, font, x + 33, y + rowH / 2 + 1, Color(0, 0, 0, 235), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
                 draw.SimpleText(it.text, font, x + 32, y + rowH / 2, it.col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
             end
@@ -498,6 +518,14 @@ do
 
         if cvarOn("cl_weapon_autofire") then rows[#rows + 1] = { "AUTOFIRE", acc } end
         if cvarOn("cl_nw_autoscope") then rows[#rows + 1] = { "AUTOSCOPE", acc } end
+        if cvarOn("cl_nw_min_damage_ovr_on") then
+            local md = NW.activeMinDamage and NW.activeMinDamage() or cvarInt("cl_nw_min_damage_ovr", 5)
+            rows[#rows + 1] = { "DMG OVR " .. md, GREEN }
+        end
+        if cvarOn("cl_nw_hitchance_ovr_on") then
+            local hv = NW.activeHitChanceMin and NW.activeHitChanceMin() or cvarInt("cl_nw_hitchance_ovr", 35)
+            rows[#rows + 1] = { "HC OVR " .. hv .. "%", GREEN }
+        end
         if cvarOn("cl_weapon_doubletap") then
             local ready = ply:GetNWFloat("nw_dt_ready", 0) <= CurTime()
             rows[#rows + 1] = { ready and "DT READY" or "DT CHARGING", ready and GREEN or ORANGE }
@@ -513,6 +541,10 @@ do
             rows[#rows + 1] = { "FAKE " .. math.Round(delta) .. " deg - " .. tag, acc, bar = delta / 180 }
         end
 
+        if cvarOn("cl_nw_aa_freestand") then
+            local side = NW.freestandSide or 0
+            rows[#rows + 1] = { side < 0 and "FREESTAND LEFT" or (side > 0 and "FREESTAND RIGHT" or "FREESTAND"), side ~= 0 and GREEN or acc }
+        end
         if cvarOn("cl_nw_rage_bhop") then rows[#rows + 1] = { "RAGE BHOP", acc } end
         if cvarOn("cl_nw_aura") then rows[#rows + 1] = { "AURA", acc } end
         if cvarOn("cl_nw_trail") then rows[#rows + 1] = { "TRAIL", acc } end
@@ -582,8 +614,8 @@ end)
 
 do
     local half = Vector(1.6, 1.6, 1.6)
-    hook.Add("PostDrawTranslucentRenderables", "nw_impacts_draw", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_impacts_draw", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         local l = impactMarks.list
         if #l == 0 then return end
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_impacts")) then
@@ -713,8 +745,43 @@ hook.Add("HUDPaint", "nw_hitmarker", function()
     end
 end)
 
-function NW.onHit(hg, kill, dmg, hp, is_ply, name, pos)
+function NW.onHit(hg, kill, dmg, hp, is_ply, name, pos, ent)
     local headshot = (hg == HITGROUP_HEAD)
+
+    if not IsValid(ent) and is_ply and name and player and player.GetAll then
+        for _, p in ipairs(player.GetAll()) do
+            if IsValid(p) and p:Nick() == name then
+                ent = p
+                break
+            end
+        end
+    end
+    if NW.pushShotChams and IsValid(ent) then
+        NW.pushShotChams(ent, kill, hg, pos)
+    end
+
+    if NW.lua and NW.lua.emit then
+        NW.lua.emit("hit", {
+            name      = name,
+            damage    = dmg,
+            hp        = hp,
+            headshot  = headshot,
+            kill      = kill == true,
+            hitgroup  = hg,
+            is_player = is_ply == true,
+            pos       = pos,
+        })
+        if kill then
+            NW.lua.emit("kill", {
+                name      = name,
+                damage    = dmg,
+                headshot  = headshot,
+                hitgroup  = hg,
+                is_player = is_ply == true,
+                pos       = pos,
+            })
+        end
+    end
 
     if kill then
         killsayInfo.OnKill(name, is_ply, hg)
@@ -773,6 +840,15 @@ local missReasons = {
 local missCol = Color(255, 150, 70)
 
 function NW.onMiss(reason, is_ply, name, dist, off)
+    if NW.lua and NW.lua.emit then
+        NW.lua.emit("miss", {
+            name      = name,
+            reason    = missReasons[reason] or "?",
+            is_player = is_ply == true,
+            distance  = dist,
+            offset    = off,
+        })
+    end
     if not (cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) then return end
 
     local now  = CurTime()
@@ -801,6 +877,17 @@ local hurtArrows = {}
 
 function NW.onHurt(has_dir, is_ply, name, dmg, hg, pos)
     if not cvarOn("cl_weapon_master_active") then return end
+
+    if NW.lua and NW.lua.emit then
+        NW.lua.emit("hurt", {
+            name      = name,
+            damage    = dmg,
+            headshot  = (hg == HITGROUP_HEAD),
+            hitgroup  = hg,
+            is_player = is_ply == true,
+            pos       = pos,
+        })
+    end
 
     local now = CurTime()
 

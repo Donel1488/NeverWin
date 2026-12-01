@@ -177,6 +177,8 @@ do
             kind = "jump"
         elseif cvarOn("cl_nw_sndesp_steps") and n:find("step", 1, true) then
             kind = "step"
+        elseif cvarOn("cl_nw_sndesp_weapons") and (n:find("reload", 1, true) or n:find("clipout", 1, true) or n:find("clipin", 1, true) or n:find("slideback", 1, true) or n:find("bolt", 1, true)) then
+            kind = "weapon"
         end
         if not kind then return end
 
@@ -198,8 +200,8 @@ do
         while #l > 64 do table.remove(l, 1) end
     end)
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_sndesp_world", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_sndesp_world", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_sndesp") and cvarOn("cl_nw_sndesp_world")) then return end
 
         local l = soundEsp.list
@@ -229,6 +231,14 @@ do
 
                 if jump then
                     render.DrawBeam(e.pos, e.pos + Vector(0, 0, 40 * (1 - frac)), 3, 0, 1, col)
+                elseif e.kind == "weapon" then
+                    local wCol = Color(110, 220, 255, math.floor(235 * (1 - frac)))
+                    local d = 14 + frac * 18
+                    local z = 8 + 18 * (1 - frac)
+                    render.DrawBeam(e.pos + Vector(-d, 0, z), e.pos + Vector(0, d, z), 2.5, 0, 1, wCol)
+                    render.DrawBeam(e.pos + Vector(0, d, z), e.pos + Vector(d, 0, z), 2.5, 0, 1, wCol)
+                    render.DrawBeam(e.pos + Vector(d, 0, z), e.pos + Vector(0, -d, z), 2.5, 0, 1, wCol)
+                    render.DrawBeam(e.pos + Vector(0, -d, z), e.pos + Vector(-d, 0, z), 2.5, 0, 1, wCol)
                 end
             end
         end
@@ -443,6 +453,7 @@ end
 do
     local auraBeamMat = Material("effects/laser1")
     local auraGlowMat = Material("sprites/light_glow02_add")
+    local auraSnowMat = Material("neverwin/snowflake.png", "smooth mips")
     local AURA_STEPS  = 48
     local aCos, aSin  = {}, {}
     for i = 0, AURA_STEPS do
@@ -484,15 +495,15 @@ do
         dl.dietime    = CurTime() + 0.1
     end)
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_player_aura_3d", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_player_aura_3d", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_aura") and cvarOn("cl_nw_aura_ring")) then return end
 
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then return end
 
         local now    = CurTime()
-        local style  = math.Clamp(cvarInt("cl_nw_aura_style", 0), 0, 5)
+        local style  = cvarInt("cl_nw_aura_style", 0)
         local radius = math.Clamp(cvarFloat("cl_nw_aura_radius", 55), 15, 220)
         local height = math.Clamp(cvarFloat("cl_nw_aura_height", 32), 8, 90)
         local speed  = math.Clamp(cvarFloat("cl_nw_aura_speed", 80), 0, 360)
@@ -668,6 +679,49 @@ do
                 end
             end
 
+        elseif style == 6 then
+            local rot = math.rad((now * speed * 1.15) % 360)
+            local iceR, iceG, iceB = Lerp(0.55, r1, 175), Lerp(0.55, g1, 224), Lerp(0.55, b1, 255)
+            local iceCol = Color(iceR, iceG, iceB, math.floor(alpha * 0.92))
+            local frostCol = Color(225, 244, 255, math.floor(alpha * 0.6))
+
+            render.StartBeam(AURA_STEPS + 1)
+            for i = 0, AURA_STEPS do
+                local p = base + Vector(aCos[i] * R, aSin[i] * R, 1.5)
+                render.AddBeam(p, 5.5, i / AURA_STEPS, Color(iceR, iceG, iceB, math.floor(alpha * 0.35)))
+            end
+            render.EndBeam()
+
+            for strand = 0, 1 do
+                local dir = strand == 0 and 1 or -1
+                local steps = 28
+                render.StartBeam(steps + 1)
+                for s = 0, steps do
+                    local frac = s / steps
+                    local a = rot * dir + strand * math.pi + frac * math.pi * 2.4
+                    local sr = R * (1.0 - frac * 0.25)
+                    local sz = 2 + frac * height
+                    local aFade = math.sin(frac * math.pi)
+                    render.AddBeam(base + Vector(math.cos(a) * sr, math.sin(a) * sr, sz), 3.2 * aFade + 0.8, frac,
+                        Color(iceCol.r, iceCol.g, iceCol.b, math.floor(alpha * 0.8 * aFade)))
+                end
+                render.EndBeam()
+            end
+
+            if not auraSnowMat:IsError() then
+                render.SetMaterial(auraSnowMat)
+                local flakes = 18
+                for k = 1, flakes do
+                    local cycle = (now * (0.28 + (k % 4) * 0.05) + k * 0.19) % 1
+                    local a = rot * (k % 2 == 0 and 1.2 or -0.95) + k * 0.65 + cycle * 2.5
+                    local fr = R * (0.45 + 0.58 * ((k * 37 % 100) / 100))
+                    local fz = 3 + cycle * (height + 16)
+                    local fa = math.floor(alpha * math.sin(cycle * math.pi))
+                    local fsz = 6 + (k % 4) * 2.2
+                    render.DrawSprite(base + Vector(math.cos(a) * fr, math.sin(a) * fr, fz), fsz, fsz,
+                        Color(frostCol.r, frostCol.g, frostCol.b, fa))
+                end
+            end
         end
     end)
 end
@@ -1006,27 +1060,330 @@ do
 end
 
 do
-    local mat = Material("effects/laser1")
+    local scopeGapNow = nil
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_autopeek_marker", function(depth, sky)
-        if depth or sky then return end
-        local pk = moveTools.peek
-        if not (pk and pk.pos and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_autopeek")) then return end
-
-        local c   = NW.skin.accent
-        local col = Color(c.r, c.g, c.b, pk.back and 255 or 170)
-        local base = pk.pos + Vector(0, 0, 3)
-
-        render.SetMaterial(mat)
-        cam.IgnoreZ(true)
-        local prev
-        for i = 0, 24 do
-            local a = i / 24 * math.pi * 2
-            local p = base + Vector(math.cos(a) * 14, math.sin(a) * 14, 0)
-            if prev then render.DrawBeam(prev, p, 2, 0, 1, col) end
-            prev = p
+    function NW.calcScopeOverlayGeometry(speed2d, onGround, baseGap, len, dyn)
+        local gap = math.max(0, tonumber(baseGap) or 14)
+        if dyn then
+            gap = gap + math.Clamp((tonumber(speed2d) or 0) * 0.12 + (onGround and 0 or 18), 0, 48)
         end
-        render.DrawBeam(base, base + Vector(0, 0, 30), 2, 0, 1, col)
+        return gap, math.Clamp(tonumber(len) or 160, 20, 600)
+    end
+
+    hook.Add("HUDShouldDraw", "nw_scope_hide_default", function(name)
+        if (name == "CHudZoom" or name == "CHudScope")
+            and cvarOn("cl_weapon_master_active") and cvarInt("cl_nw_scope_overlay", 0) > 0 then
+            return false
+        end
+    end)
+
+    hook.Add("HUDPaint", "nw_custom_scope_draw", function()
+        if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then
+            scopeGapNow = nil
+            return
+        end
+        if cvarInt("cl_nw_scope_overlay", 0) ~= 1 then
+            scopeGapNow = nil
+            return
+        end
+        local ply = LocalPlayer()
+        if not IsValid(ply) or not ply:Alive() then
+            scopeGapNow = nil
+            return
+        end
+        if not (NW.isPlayerScoped and NW.isPlayerScoped(ply)) then
+            scopeGapNow = nil
+            return
+        end
+
+        local spd = ply:GetVelocity():Length2D()
+        local rawGap, len = NW.calcScopeOverlayGeometry(spd, ply:IsOnGround(),
+            cvarInt("cl_nw_scope_gap", 14), cvarInt("cl_nw_scope_len", 160), cvarOn("cl_nw_scope_dyn"))
+        local ft = FrameTime and FrameTime() or 0.016
+        scopeGapNow = scopeGapNow and Lerp(math.Clamp(ft * 14, 0, 1), scopeGapNow, rawGap) or rawGap
+        local gap = math.floor(scopeGapNow + 0.5)
+        local th = math.Clamp(cvarInt("cl_nw_scope_thick", 1), 1, 4)
+        local half = math.floor(th * 0.5)
+
+        local r, g, b = cvarInt("cl_nw_scope_r", 215), cvarInt("cl_nw_scope_g", 235), cvarInt("cl_nw_scope_b", 255)
+        if cvarOn("cl_nw_scope_rainbow") then
+            local c = HSVToColor((CurTime() * 60) % 360, 0.85, 1)
+            r, g, b = c.r, c.g, c.b
+        end
+
+        local cx, cy = math.floor(ScrW() * 0.5), math.floor(ScrH() * 0.5)
+        local segs = 16
+        local segLen = len / segs
+        for s = 0, segs - 1 do
+            local t = (s + 0.5) / segs
+            local a = math.floor(245 * ((1 - t) ^ 1.35))
+            if a > 2 then
+                local startOff = math.floor(gap + s * segLen)
+                local wSeg = math.max(1, math.ceil(segLen))
+                local sa = math.floor(a * 0.45)
+
+                surface.SetDrawColor(0, 0, 0, sa)
+                surface.DrawRect(cx - startOff - wSeg - 1, cy - half - 1, wSeg + 2, th + 2)
+                surface.DrawRect(cx + startOff - 1,        cy - half - 1, wSeg + 2, th + 2)
+                surface.DrawRect(cx - half - 1, cy - startOff - wSeg - 1, th + 2, wSeg + 2)
+                surface.DrawRect(cx - half - 1, cy + startOff - 1,        th + 2, wSeg + 2)
+
+                surface.SetDrawColor(r, g, b, a)
+                surface.DrawRect(cx - startOff - wSeg, cy - half, wSeg, th)
+                surface.DrawRect(cx + startOff,        cy - half, wSeg, th)
+                surface.DrawRect(cx - half, cy - startOff - wSeg, th, wSeg)
+                surface.DrawRect(cx - half, cy + startOff,        th, wSeg)
+            end
+        end
+    end)
+end
+
+do
+    local penCache = { t = -10, status = "none", col = Color(210, 220, 230, 140), dmg = 0 }
+    local PENETRABLE_MATS = {}
+    for _, k in ipairs({ "MAT_GLASS", "MAT_WOOD", "MAT_GRATE", "MAT_VENT", "MAT_PLASTIC", "MAT_TILE", "MAT_FLESH", "MAT_FOLIAGE", "MAT_COMPUTER" }) do
+        if _G[k] then PENETRABLE_MATS[_G[k]] = true end
+    end
+
+    local function isLivingTarget(ent, ply)
+        if not IsValid(ent) or ent == ply then return false end
+        if ent.IsPlayer and ent:IsPlayer() then
+            return not ent.Alive or ent:Alive()
+        end
+        if ent.IsNPC and ent:IsNPC() then
+            return not ent.Health or ent:Health() > 0
+        end
+        return false
+    end
+
+    local function estimateTargetDmg(ply, ent, hitGroup, scale)
+        local mul = scale or 1
+        if NW.estimateDamage then
+            local d = NW.estimateDamage(ply, ent, hitGroup or (HITGROUP_CHEST or 2))
+            if type(d) == "number" and d > 0 then
+                return math.max(1, math.floor(d * mul + 0.5))
+            end
+        end
+        local wep = ply.GetActiveWeapon and ply:GetActiveWeapon() or nil
+        local prim = IsValid(wep) and wep.Primary
+        if type(prim) == "table" and tonumber(prim.Damage) and tonumber(prim.Damage) > 0 then
+            local hgMul = (hitGroup == (HITGROUP_HEAD or 1)) and 2.0 or 1.0
+            return math.max(1, math.floor(tonumber(prim.Damage) * hgMul * mul + 0.5))
+        end
+        return 0
+    end
+
+    function NW.evalPenetrationDot(ply, now)
+        now = now or (RealTime and RealTime() or 0)
+        if math.abs(now - penCache.t) < 0.04 then
+            return penCache.status, penCache.col, penCache.dmg
+        end
+        penCache.t = now
+
+        if not (IsValid(ply) and util and util.TraceLine) then
+            penCache.status, penCache.col, penCache.dmg = "none", Color(210, 220, 230, 140), 0
+            return penCache.status, penCache.col, penCache.dmg
+        end
+
+        local shootPos = (ply.GetShootPos and ply:GetShootPos()) or (ply.EyePos and ply:EyePos()) or ply:GetPos()
+        local ang = NW.realAng or (ply.EyeAngles and ply:EyeAngles()) or Angle(0, 0, 0)
+        local dir = ang:Forward()
+        local mask = MASK_SHOT or 0
+
+        local tr = util.TraceLine({
+            start  = shootPos,
+            endpos = shootPos + dir * 8192,
+            filter = ply,
+            mask   = mask,
+        })
+
+        if not tr or not tr.Hit then
+            penCache.status, penCache.col, penCache.dmg = "open", Color(210, 220, 230, 130), 0
+            return penCache.status, penCache.col, penCache.dmg
+        end
+
+        if isLivingTarget(tr.Entity, ply) then
+            local dmg = estimateTargetDmg(ply, tr.Entity, tr.HitGroup, 1.0)
+            penCache.status, penCache.col, penCache.dmg = "target", Color(95, 235, 110, 255), dmg
+            return penCache.status, penCache.col, penCache.dmg
+        end
+
+        local probeStart = tr.HitPos + dir * 32
+        local trExit = util.TraceLine({
+            start  = probeStart,
+            endpos = tr.HitPos,
+            filter = ply,
+            mask   = mask,
+        })
+        local thinWall = trExit and (not trExit.StartSolid) and trExit.Hit
+        local softMat  = (tr.MatType and PENETRABLE_MATS[tr.MatType]) == true
+
+        if thinWall or softMat then
+            local exitPos = (thinWall and trExit.HitPos or tr.HitPos) + dir * 4
+            local trBehind = util.TraceLine({
+                start  = exitPos,
+                endpos = exitPos + dir * 4096,
+                filter = { ply, tr.Entity },
+                mask   = mask,
+            })
+            if trBehind and isLivingTarget(trBehind.Entity, ply) then
+                local dmg = estimateTargetDmg(ply, trBehind.Entity, trBehind.HitGroup, 0.65)
+                penCache.status, penCache.col, penCache.dmg = "wallbang_target", Color(90, 225, 255, 255), dmg
+                return penCache.status, penCache.col, penCache.dmg
+            end
+            penCache.status, penCache.col, penCache.dmg = "penetrable", Color(245, 205, 75, 245), 0
+            return penCache.status, penCache.col, penCache.dmg
+        end
+
+        penCache.status, penCache.col, penCache.dmg = "blocked", Color(240, 75, 75, 245), 0
+        return penCache.status, penCache.col, penCache.dmg
+    end
+
+    hook.Add("HUDPaint", "nw_center_pendot", function()
+        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_pendot")) then return end
+        local ply = LocalPlayer()
+        if not IsValid(ply) or (ply.Alive and not ply:Alive()) then return end
+
+        local _, col, dmg = NW.evalPenetrationDot(ply, RealTime and RealTime() or 0)
+        local sz = math.Clamp(cvarInt("cl_nw_pendot_size", 4), 2, 10)
+        local cx, cy = math.floor(ScrW() * 0.5), math.floor(ScrH() * 0.5)
+        local half = math.floor(sz * 0.5)
+        local x, y = cx - half, cy - half
+
+        surface.SetDrawColor(0, 0, 0, 225)
+        surface.DrawRect(x - 1, y - 1, sz + 2, sz + 2)
+        surface.SetDrawColor(col.r, col.g, col.b, col.a or 255)
+        surface.DrawRect(x, y, sz, sz)
+
+        if dmg > 0 and cvarOn("cl_nw_pendot_dmg") then
+            local txt = tostring(dmg)
+            draw.SimpleText(txt, "nw_ui_small", cx + half + 6, cy + 1, Color(0, 0, 0, 220), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(txt, "nw_ui_small", cx + half + 5, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        end
+    end)
+end
+
+do
+    local mat = Material("effects/laser1")
+    local glowMat = Material("sprites/light_glow02_add")
+    local RING_SEGS = 32
+    local TETHER_SEGS = 14
+
+    local function validMat(m)
+        return m ~= nil and (not m.IsError or not m:IsError())
+    end
+
+    hook.Add("PostDrawTranslucentRenderables", "nw_autopeek_marker", function(depth, sky, sky3d)
+        if depth or sky3d or (NW.isPanic and NW.isPanic()) then return end
+        local pk = moveTools.peek
+        if not (pk and pk.pos and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_autopeek") and cvarOn("cl_nw_autopeek_marker")) then return end
+
+        local style = cvarInt("cl_nw_autopeek_style", 1)
+        local base = pk.pos + Vector(0, 0, 2.5)
+
+        if style == 0 then
+            local c = NW.skin.accent
+            local col = Color(c.r, c.g, c.b, pk.back and 255 or 170)
+            render.SetMaterial(mat)
+            cam.IgnoreZ(true)
+            local prev
+            for i = 0, 24 do
+                local a = i / 24 * math.pi * 2
+                local p = base + Vector(math.cos(a) * 14, math.sin(a) * 14, 0)
+                if prev then render.DrawBeam(prev, p, 2, 0, 1, col) end
+                prev = p
+            end
+            render.DrawBeam(base, base + Vector(0, 0, 30), 2, 0, 1, col)
+            cam.IgnoreZ(false)
+            return
+        end
+
+        local t = RealTime and RealTime() or 0
+        local ac = (NW.skin and NW.skin.accent) or Color(120, 195, 255)
+        local col
+        if pk.blocked then
+            col = Color(255, 138, 52, 245)
+        elseif pk.wait then
+            col = Color(255, 75, 92, 255)
+        elseif pk.back then
+            col = Color(80, 240, 145, 255)
+        else
+            col = Color(ac.r, ac.g, ac.b, 235)
+        end
+
+        local pulse = 18 + 2.2 * math.sin(t * 3.6)
+        local softCol = Color(col.r, col.g, col.b, 95)
+        local coreCol = Color(math.min(255, col.r + 55), math.min(255, col.g + 55), math.min(255, col.b + 55), 245)
+
+        cam.IgnoreZ(true)
+        if validMat(glowMat) then
+            render.SetMaterial(glowMat)
+            render.DrawSprite(base + Vector(0, 0, 1), pulse * 2.5, pulse * 2.5, Color(col.r, col.g, col.b, 52))
+            for k = 0, 2 do
+                local oa = t * 2.8 + k * (math.pi * 2 / 3)
+                local op = base + Vector(math.cos(oa) * pulse, math.sin(oa) * pulse, 1.5)
+                render.DrawSprite(op, 7, 7, coreCol)
+            end
+        end
+
+        if validMat(mat) then
+            render.SetMaterial(mat)
+        elseif render.SetColorMaterial then
+            render.SetColorMaterial()
+        end
+
+        if render.StartBeam then
+            for pass = 1, 2 do
+                local w = pass == 1 and 6.0 or 2.2
+                local cpass = pass == 1 and softCol or coreCol
+                render.StartBeam(RING_SEGS + 1)
+                for i = 0, RING_SEGS do
+                    local a = (i / RING_SEGS) * math.pi * 2
+                    local p = base + Vector(math.cos(a) * pulse, math.sin(a) * pulse, 0)
+                    render.AddBeam(p, w, i / RING_SEGS, cpass)
+                end
+                render.EndBeam()
+            end
+
+            local innerR = pulse * 0.42
+            render.StartBeam(RING_SEGS + 1)
+            for i = 0, RING_SEGS do
+                local a = (i / RING_SEGS) * math.pi * 2
+                local p = base + Vector(math.cos(a) * innerR, math.sin(a) * innerR, 0.5)
+                render.AddBeam(p, 1.6, i / RING_SEGS, softCol)
+            end
+            render.EndBeam()
+
+            local ply = LocalPlayer and LocalPlayer() or nil
+            if IsValid(ply) and ply.GetPos then
+                local foot = ply:GetPos() + Vector(0, 0, 5)
+                local delta = foot - base
+                local dist = delta:Length()
+                if dist > 6 then
+                    local arcH = math.Clamp(dist * 0.08, 2, 16)
+                    for pass = 1, 2 do
+                        local w = pass == 1 and 6.5 or 2.0
+                        local cpass = pass == 1 and softCol or coreCol
+                        render.StartBeam(TETHER_SEGS + 1)
+                        for i = 0, TETHER_SEGS do
+                            local u = i / TETHER_SEGS
+                            local lift = math.sin(u * math.pi) * arcH
+                            local pt = base + delta * u + Vector(0, 0, lift)
+                            render.AddBeam(pt, w, u, cpass)
+                        end
+                        render.EndBeam()
+                    end
+
+                    if validMat(glowMat) then
+                        local uPulse = pk.back and (1 - ((t * 3.4) % 1)) or ((t * 1.9) % 1)
+                        local lift = math.sin(uPulse * math.pi) * arcH
+                        local pp = base + delta * uPulse + Vector(0, 0, lift)
+                        render.SetMaterial(glowMat)
+                        render.DrawSprite(pp, 11, 11, coreCol)
+                    end
+                end
+            end
+        end
         cam.IgnoreZ(false)
     end)
 end
@@ -1041,8 +1398,8 @@ do
         ghost = nil
     end
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_aa_ghost", function(depth, skybox)
-        if skybox then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_aa_ghost", function(depth, skybox, sky3d)
+        if depth or sky3d then return end
 
         local ply = LocalPlayer()
         if not (IsValid(ply) and ply:Alive() and NW.realAng and cvarOn("cl_weapon_master_active")
@@ -1197,8 +1554,8 @@ do
         d.ci   = math.random(1, 3)
     end
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_weather_draw", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_weather_draw", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_weather")) then
             if count > 0 then drops, count = {}, 0 end
             return
@@ -1321,7 +1678,6 @@ end)
 
 NW.utf8Head = utf8Head
 NW.utf8First = utf8First
-
 
 do
     local st = { x = 14, y = 490 }
@@ -1449,6 +1805,7 @@ do
     local trailBeamMat = Material("effects/laser1")
     local trailGlowMat = Material("sprites/light_glow02_add")
     local pts = {}
+    local trailSnowMat = Material("neverwin/snowflake.png", "smooth mips")
     local RING_SEGS = 20
     local rCos, rSin = {}, {}
     for i = 0, RING_SEGS do
@@ -1471,8 +1828,8 @@ do
         return r1, g1, b1, r2, g2, b2
     end
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_player_trail_3d", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_player_trail_3d", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_trail")) then
             if #pts > 0 then pts = {} end
             return
@@ -1488,7 +1845,7 @@ do
         local life  = math.Clamp(cvarFloat("cl_nw_trail_time", 2.0), 0.2, 8.0)
         local width = math.Clamp(cvarFloat("cl_nw_trail_width", 12), 2, 50)
         local zOff  = math.Clamp(cvarFloat("cl_nw_trail_z", 6), 0, 64)
-        local style = math.Clamp(cvarInt("cl_nw_trail_style", 0), 0, 4)
+        local style = cvarInt("cl_nw_trail_style", 0)
 
         for i = #pts, 1, -1 do
             if now - pts[i].t >= life then
@@ -1644,10 +2001,42 @@ do
                 end
             end
 
+        elseif style == 5 then
+            local iceR, iceG, iceB = Lerp(0.55, r1, 175), Lerp(0.55, g1, 224), Lerp(0.55, b1, 255)
+            local iceR2, iceG2, iceB2 = Lerp(0.6, r2, 220), Lerp(0.6, g2, 242), Lerp(0.6, b2, 255)
+            if not trailBeamMat:IsError() then render.SetMaterial(trailBeamMat) else render.SetColorMaterial() end
+            render.StartBeam(n)
+            for i = 1, n do
+                local p = pts[i]
+                local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
+                local c = Color(Lerp(frac, iceR2, iceR), Lerp(frac, iceG2, iceG), Lerp(frac, iceB2, iceB), math.floor(110 * (frac ^ 1.3)))
+                render.AddBeam(p.pos, width * 1.8 * frac, i / n, c)
+            end
+            render.EndBeam()
+
+            render.StartBeam(n)
+            for i = 1, n do
+                local p = pts[i]
+                local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
+                render.AddBeam(p.pos, width * 0.45 * frac, i / n, Color(235, 248, 255, math.floor(210 * (frac ^ 1.2))))
+            end
+            render.EndBeam()
+
+            if not trailSnowMat:IsError() then
+                render.SetMaterial(trailSnowMat)
+                for i = 1, n, 2 do
+                    local p = pts[i]
+                    local age = math.Clamp((now - p.t) / life, 0, 1)
+                    local frac = 1 - age
+                    local drift = p.right * (math.sin(now * 2.5 + i * 1.3) * (4 + age * 14))
+                        + up * (age * 16 + math.cos(now * 2.0 + i) * 3)
+                    local sz = math.max(5, width * 0.72) * (0.45 + 0.55 * frac)
+                    render.DrawSprite(p.pos + drift, sz, sz, Color(230, 245, 255, math.floor(235 * (frac ^ 1.1))))
+                end
+            end
         end
     end)
 end
-
 
 do
     local hatBeamMat = Material("effects/laser1")
@@ -1837,8 +2226,8 @@ do
     NW.drawHatGeometry = drawHatGeometry
     NW.getEspHatColors = getEspHatColors
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_chinahat_draw", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_chinahat_draw", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         if not cvarOn("cl_weapon_master_active") then return end
 
         local doSelf = cvarOn("cl_nw_chinahat")
@@ -2009,6 +2398,57 @@ do
 
         return pts, bounces, pts[#pts], hitNorm
     end
+    NW.simulateProjectileArc = simulateArc
+
+    local trackedProj = {}
+    local projSeeded = false
+
+    local function classifyProjectileEnt(ent)
+        if not IsValid(ent) then return nil end
+        if ent.IsWeapon and ent:IsWeapon() then return nil end
+        local cls = string.lower(ent.GetClass and ent:GetClass() or "")
+        local info = PROJ_CLASSES[cls]
+        if info then return info end
+        if cls:find("grenade", 1, true) or cls:find("missile", 1, true)
+           or cls:find("tfa_exp_", 1, true) or cls:find("arccw_thr_", 1, true)
+           or cls:find("arc9_proj_", 1, true) or cls:find("cw_grenade", 1, true)
+           or cls:find("m9k_thrown", 1, true) then
+            return {
+                label = "NADE",
+                blast = tonumber(ent.BlastRadius or ent.ExplosionRadius or ent.Radius) or 185,
+                grav = 0.85,
+                bnc = 0.45,
+            }
+        end
+        return nil
+    end
+
+    local function registerProjectile(ent)
+        local info = classifyProjectileEnt(ent)
+        if info then
+            trackedProj[ent] = { info = info, born = CurTime() }
+        end
+    end
+
+    hook.Add("OnEntityCreated", "nw_proj_watch_add", function(ent)
+        if timer and timer.Simple then
+            timer.Simple(0, function() registerProjectile(ent) end)
+        else
+            registerProjectile(ent)
+        end
+    end)
+
+    hook.Add("EntityRemoved", "nw_proj_watch_del", function(ent)
+        trackedProj[ent] = nil
+    end)
+
+    local function seedProjectilesOnce()
+        if projSeeded then return end
+        projSeeded = true
+        if ents and ents.GetAll then
+            for _, ent in ipairs(ents.GetAll()) do registerProjectile(ent) end
+        end
+    end
 
     local function drawPath3D(pts, bounces, endPos, blastR, col, danger, width, showBnc, showRad, now)
         if not pts or #pts < 2 then return end
@@ -2060,8 +2500,8 @@ do
         end
     end
 
-    hook.Add("PostDrawTranslucentRenderables", "nw_grenade_traj_3d", function(depth, sky)
-        if depth or sky then return end
+    hook.Add("PostDrawTranslucentRenderables", "nw_grenade_traj_3d", function(depth, sky, sky3d)
+        if depth or sky3d then return end
         livePreds = {}
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_grenade_traj")) then return end
 
@@ -2131,38 +2571,33 @@ do
         end
 
         if cvarOn("cl_nw_grenade_traj_world") then
-            for _, ent in ipairs(ents.GetAll()) do
-                if IsValid(ent) then
-                    local cls  = string.lower(ent:GetClass() or "")
-                    local info = PROJ_CLASSES[cls]
-                    if not info and (cls:find("grenade", 1, true) or cls:find("missile", 1, true)
-                       or cls:find("tfa_exp_", 1, true) or cls:find("arccw_thr_", 1, true)
-                       or cls:find("cw_grenade", 1, true) or cls:find("m9k_thrown", 1, true))
-                       and not ent:IsWeapon() then
-                        info = { label = "NADE", blast = 185, grav = 0.85, bnc = 0.45 }
+            seedProjectilesOnce()
+            for ent, meta in pairs(trackedProj) do
+                if not IsValid(ent) then
+                    trackedProj[ent] = nil
+                elseif not (ent.IsDormant and ent:IsDormant()) and ent:GetPos():DistToSqr(myPos) <= (4500 * 4500) then
+                    local info = meta.info
+                    local ePos = ent:GetPos()
+                    local eVel = ent:GetVelocity()
+                    local pts, bncs, endP
+                    if eVel:LengthSqr() > 100 then
+                        pts, bncs, endP = simulateArc(ePos, eVel, info.grav, info.bnc, 2.2, ent)
+                    else
+                        pts  = { ePos, ePos + Vector(0, 0, 1) }
+                        bncs = {}
+                        endP = ePos
                     end
-
-                    if info and ent:GetPos():DistToSqr(myPos) <= (4500 * 4500) then
-                        local ePos = ent:GetPos()
-                        local eVel = ent:GetVelocity()
-                        local pts, bncs, endP
-                        if eVel:LengthSqr() > 100 then
-                            pts, bncs, endP = simulateArc(ePos, eVel, info.grav, info.bnc, 2.2, ent)
-                        else
-                            pts  = { ePos, ePos + Vector(0, 0, 1) }
-                            bncs = {}
-                            endP = ePos
-                        end
-                        local danger = (info.blast > 0) and (endP:Distance(myPos) <= info.blast)
-                        drawPath3D(pts, bncs, endP, info.blast, col, danger, width, showBnc, showRad, now)
-                        livePreds[#livePreds + 1] = {
-                            pos    = endP,
-                            label  = info.label,
-                            dist   = math.Round(endP:Distance(myPos) * 0.01905),
-                            danger = danger,
-                            col    = danger and Color(255, 65, 75) or col,
-                        }
-                    end
+                    local distU = endP:Distance(myPos)
+                    local blastR = info.blast or 0
+                    local danger = (blastR > 0) and (distU <= blastR * 1.15)
+                    drawPath3D(pts, bncs, endP, blastR, col, danger, width, showBnc, showRad, now)
+                    livePreds[#livePreds + 1] = {
+                        pos    = endP,
+                        label  = info.label,
+                        dist   = math.Round(distU * 0.01905),
+                        danger = danger,
+                        col    = danger and Color(255, 65, 75) or col,
+                    }
                 end
             end
         end
@@ -2171,6 +2606,12 @@ do
     hook.Add("HUDPaint", "nw_grenade_traj_hud", function()
         if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_grenade_traj")) then return end
         if #livePreds == 0 then return end
+
+        local ply = LocalPlayer()
+        local sw, sh = ScrW(), ScrH()
+        local cx, cy = sw * 0.5, sh * 0.5
+        local proxOn = cvarOn("cl_nw_grenade_prox")
+        local viewAng = (NW.realAng or (IsValid(ply) and ply:EyeAngles())) or Angle(0, 0, 0)
 
         surface.SetFont("nw_ui_small")
         for _, pr in ipairs(livePreds) do
@@ -2183,6 +2624,18 @@ do
                 draw.RoundedBox(4, bx - 1, by - 1, bw + 2, bh + 2, pr.col)
                 draw.RoundedBox(4, bx, by, bw, bh, Color(12, 16, 24, 230))
                 draw.SimpleText(txt, "nw_ui_small", bx + bw * 0.5, by + bh * 0.5, pr.danger and Color(255, 95, 95) or color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            elseif proxOn and pr.danger and IsValid(ply) then
+                local yawDiff = math.rad(math.NormalizeAngle(viewAng.y - (pr.pos - ply:EyePos()):Angle().y)) - math.pi * 0.5
+                local rad = math.min(sw, sh) * 0.24
+                local ax = cx + math.cos(yawDiff) * rad
+                local ay = cy + math.sin(yawDiff) * rad
+                local pulse = 180 + math.floor(75 * math.sin(CurTime() * 10))
+                local txt = "! " .. pr.label .. " " .. pr.dist .. "m"
+                local tw, th = surface.GetTextSize(txt)
+                local bw, bh = tw + 12, th + 6
+                draw.RoundedBox(4, ax - bw * 0.5 - 1, ay - bh * 0.5 - 1, bw + 2, bh + 2, Color(255, 65, 75, pulse))
+                draw.RoundedBox(4, ax - bw * 0.5, ay - bh * 0.5, bw, bh, Color(20, 10, 14, 230))
+                draw.SimpleText(txt, "nw_ui_small", ax, ay, Color(255, 110, 110, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
         end
     end)

@@ -78,8 +78,15 @@ function NW.estimateDamage(ply, weapon, target, trace)
     return damage
 end
 
+function NW.activeMinDamage()
+    if NW.cvarOn("cl_nw_min_damage_ovr_on") then
+        return math.Clamp(NW.cvarInt("cl_nw_min_damage_ovr", 5), 1, 150)
+    end
+    return math.Clamp(NW.cvarInt("cl_nw_min_damage", 0), 0, 150)
+end
+
 function NW.damageAllows(ply, weapon, target, trace)
-    local minimum = math.Clamp(NW.cvarInt("cl_nw_min_damage", 0), 0, 150)
+    local minimum = NW.activeMinDamage()
     if minimum == 0 then
         NW.damageState = nil
         return true
@@ -89,6 +96,7 @@ function NW.damageAllows(ply, weapon, target, trace)
     local passed = damage ~= nil and damage >= minimum
     NW.damageState = {
         value = damage, minimum = minimum, passed = passed,
+        override = NW.cvarOn("cl_nw_min_damage_ovr_on"),
         time = RealTime(), weapon = weapon,
     }
     return passed
@@ -99,14 +107,15 @@ surface.CreateFont("nw_damage_font", {
 })
 
 function NW.drawCenterDamage(ply, drawRow)
-    if NW.cvarInt("cl_nw_min_damage", 0) <= 0 then return end
+    if NW.activeMinDamage() <= 0 then return end
 
     local state = NW.damageState
     if not state or state.weapon ~= ply:GetActiveWeapon() or RealTime() - state.time > 0.3 then return end
 
     local value = state.value and string.format("~%.0f", state.value) or "?"
     local status = NW.L(state.passed and "READY" or "WAIT")
+    local prefix = state.override and "DMG OVR " or "DMG "
     local color = state.passed and Color(72, 199, 142) or Color(235, 160, 80)
-    drawRow("DMG " .. value .. " / " .. state.minimum .. " | " .. status,
+    drawRow(prefix .. value .. " / " .. state.minimum .. " | " .. status,
         "nw_damage_font", color, Color(0, 0, 0, 220), 90)
 end

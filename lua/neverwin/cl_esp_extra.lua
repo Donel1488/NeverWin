@@ -26,8 +26,8 @@ end
 
 local hbCol = Color(255, 80, 80, 255)
 
-hook.Add("PostDrawTranslucentRenderables", "nw_hitbox_esp", function(depth, sky)
-    if depth or sky then return end
+hook.Add("PostDrawTranslucentRenderables", "nw_hitbox_esp", function(depth, sky, sky3d)
+    if depth or sky3d then return end
     if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hitbox")) then return end
 
     local ply  = LocalPlayer()
@@ -51,8 +51,8 @@ hook.Add("PostDrawTranslucentRenderables", "nw_hitbox_esp", function(depth, sky)
     cam.IgnoreZ(false)
 end)
 
-hook.Add("PostDrawTranslucentRenderables", "nw_view_lines", function(depth, sky)
-    if depth or sky then return end
+hook.Add("PostDrawTranslucentRenderables", "nw_view_lines", function(depth, sky, sky3d)
+    if depth or sky3d then return end
     if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_viewline")) then return end
 
     local ply = LocalPlayer()

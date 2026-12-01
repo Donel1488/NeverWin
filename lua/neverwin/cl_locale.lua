@@ -3,7 +3,11 @@ local ru, en = {}, {}
 local catalog = [=[
 Show player name|Показывать ник игрока
 Damage threshold|Порог урона
+New Year|Новый год
+Menu logo hat|Шапка на логотипе меню
+Player avatar hat|Шапка на аватаре игрока
 Selected config|Выбранный конфиг
+Snow while menu is open|Снег при открытом меню
 My configs|Мои конфиги
 Create config|Создать конфиг
 Load|Загрузить
@@ -750,14 +754,27 @@ Update log disabled. Re-enable it in Settings > Update log.|Список обн�
 Model not found: |Модель не найдена: 
 Preview model: |Модель предпросмотра: 
 Config code copied (%d characters)|Код конфига скопирован (%d символов)
+Winter|Зима
+Menu garland|Гирлянда в меню
+Garland mode|Режим гирлянды
 Accent|В цвет акцента
+Running|Бегущие огни
+Twinkle|Плавное мерцание
+Sidebar Christmas tree|Ёлочка в сайдбаре
+New Year countdown widget|Виджет отсчёта до Нового года
+Reset countdown position|Сбросить позицию отсчёта
+Holiday UI sounds|Новогодние звуки меню
+Holiday sound volume (%)|Громкость новогодних звуков (%)
+Happy New Year|С Новым годом
 Active|Активно
 d|д
 Floating damage numbers|Всплывающие цифры урона
 Highlight crits & kills|Выделять криты и убийства
 Number size|Размер цифр
 Impact ring (beta)|Кольцо попадания (тест)
+Ice burst|Ледяной взрыв
 Sky lightning|Молния с неба
+Blizzard|Вьюга
 Favorites|Избранное
 Favorite settings|Избранные настройки
 Click the star icon on any setting to pin it here.|Нажмите на звёздочку рядом с любой настройкой, чтобы закрепить её здесь.
@@ -767,7 +784,140 @@ Panic / Clean screen|Паник-кнопка (чистый экран)
 KZ style (delta, pre & sync)|KZ-стиль (разгон, pre и синхра)
 Indicator style|Стиль индикаторов
 Classic|Классический
-Skeet / Gamesense (beta)|Skeet / Gamesense (бета)
+Side pills (icons)|Боковые плашки (с иконками)
+Lua|Lua
+Scripts|Скрипты
+Script UI|Меню скриптов
+Editor|Редактор
+Console|Консоль
+Lua scripts|Lua-скрипты
+Quick actions|Быстрые действия
+Active script controls|Настройки активных скриптов
+Script editor|Редактор скриптов
+Lua console|Консоль Lua
+Create example scripts|Создать примеры скриптов
+Reload loaded|Перезагрузить активные
+Unload all|Выгрузить все
+Refresh list|Обновить список
+Save & Load|Сохранить и загрузить
+Save only|Только сохранить
+Clear editor|Очистить редактор
+Clear log|Очистить лог
+Load|Загрузить
+Unload|Выгрузить
+Auto|Авто
+Reload|Обновить
+Edit|Код
+Confirm?|Точно?
+Script name...|Имя скрипта...
+No Lua scripts yet. Put .lua.txt files in garrysmod/data/nw_scripts/ or click Create example scripts.|Скриптов пока нет. Положите .lua.txt в garrysmod/data/nw_scripts/ или нажмите «Создать примеры скриптов».
+No active script controls. Load a script that uses nw.ui.*|Нет настроек скриптов. Загрузите скрипт с элементами nw.ui.*
+Lua console is empty.|Консоль Lua пуста.
+Examples created in garrysmod/data/nw_scripts/|Примеры созданы в garrysmod/data/nw_scripts/
+Enter a script name (a-z, 0-9, _ and -)|Введите имя скрипта (a-z, 0-9, _ и -)
+Script saved & loaded: |Скрипт сохранён и загружен: 
+Script saved: |Скрипт сохранён: 
+Script unloaded: |Скрипт выгружен: 
+Script deleted: |Скрипт удалён: 
+Reloaded scripts: |Перезагружено скриптов: 
+Shot chams (hit ghost)|Слепок попадания (Shot chams)
+Shot chams|Слепок попадания
+Only on kill|Только при убийстве
+Highlight kill shot|Подсвечивать убийство
+Shot material|Материал слепка
+Ghost duration (sec)|Длительность слепка (сек)
+Shot opacity (%)|Прозрачность слепка (%)
+Shot through walls|Слепок сквозь стены
+Shot rainbow|Радужный слепок
+Frost breath|Морозное дыхание
+Snow footprints|Снежные следы
+Frosty weapon & hands|Иней на оружии и руках
+Freestanding|Фристендинг
+Freestanding (edge cover)|Фристендинг (прятать голову за угол)
+Auto peek visual|Стиль маркера Auto peek
+Tether & aura|Нить и аура
+Shot style|Стиль слепка
+Model chams|3D-модель (чамс)
+Skeleton + Hit capsule|Скелет + капсула кости
+Model + Hit capsule|Модель + капсула кости
+Penetration & target dot|Индикатор прострела и цели
+Penetration dot|Точка прострела
+Penetration / target dot|Точка прострела и цели
+Show damage next to dot|Показывать урон рядом с точкой
+Dot size (px)|Размер точки (пкс)
+Neverwin|Neverwin
+AIMBOT|АИМБОТ
+VISUALS|ВИЗУАЛЫ
+MISCELLANEOUS|РАЗНОЕ
+PRESETS & UI|ПРОФИЛИ И UI
+Save|Сохр.
+Compact gear rows|Компактные настройки с шестерёнкой
+Speedometer style|Стиль спидометра
+KZ style (delta, pre & sync)|KZ-стиль (разгон, pre и синхра)
+Floating graph|Парящий график
+Velocity Y (%)|Высота Velocity (%)
+Min damage override|Подмена мин. урона
+Override min damage|Подменённый мин. урон
+Hit Chance override|Подмена шанса попадания
+Override Hit Chance (%)|Подменённый шанс попадания (%)
+On-land auto stop|Автостоп при приземлении
+Grenade assist|Помощь с гранатами
+Auto grenade release|Автосброс гранаты
+Grenade min damage|Мин. урон гранаты
+Proximity warning arrows|Стрелки опасных гранат
+Glow Rim|Свечение по краям
+Overlay rim glow|Контурное свечение поверх скина
+Fresnel rim power|Сила контура Френеля
+Ragdoll chams|Чамсы на трупах
+Ragdolls through walls|Трупы сквозь стены
+Weapon overlay glow|Контурное свечение оружия
+Soul particles|Частицы душ
+Soul trigger|Триггер частиц душ
+On death|При гибели
+Target aura|Аура целей
+Soul count|Количество частиц душ
+Soul rainbow|Радужные частицы душ
+Reloads and weapons|Перезарядки и оружие
+Removals|Удаления
+Scope overlay|Оверлей прицела
+Default|Стандартный
+Gradient lines|Градиентные линии
+Clean (no overlay)|Чистый экран (без рамки)
+Scope line length|Длина линий прицела
+Scope center gap|Зазор в центре прицела
+Scope line thickness|Толщина линий прицела
+Dynamic spread gap|Динамический зазор от движения
+Scope rainbow|Радужные линии прицела
+Remove screen flash|Убрать ослепление экрана
+Reduce smoke clutter|Ослабить плотность дыма
+Auto-clear decals|Автоочистка декалей
+Bypass post-processing|Отключить постобработку карты
+Clear decals now|Очистить декали сейчас
+Ragdoll physics|Физика трупов
+Zero gravity|Нулевая гравитация
+Force launch|Запуск от удара
+Heavy drop|Тяжёлое падение
+Ragdoll force (%)|Сила разлёта трупов (%)
+Fast ladder|Быстрая лестница
+Visual recoil|Визуальная отдача
+No visual recoil|Убрать визуальную отдачу
+No screen shake|Убрать тряску экрана
+No viewmodel recoil|Стабильная модель оружия
+Scope options|Настройки оптики
+Scope zoom scale (%)|Масштаб зума (%)
+Instant scope|Мгновенный зум
+Show weapon in scope|Оружие в прицеле
+Inline control binds|Бинды на элементы меню
+Clear inline binds|Сбросить бинды элементов
+Add bind|Добавить бинд
+No key|Нет клавиши
+Press a key...|Нажмите клавишу...
+Toggle|Переключение
+Hold|Удержание
+New value|Новое значение
+Enabled|Включено
+Disabled|Выключено
+Show in Binds|Показывать в списке
 ]=]
 for line in string.gmatch(catalog, "[^\n]+") do
     local key, value = string.match(line, "^(.-)|(.*)$")

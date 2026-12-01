@@ -110,31 +110,41 @@ function NW.estimateHitChance(ply, wep, target, angle, count)
     return hits / count * 100, source
 end
 
+function NW.activeHitChanceMin()
+    if cvarOn("cl_nw_hitchance_ovr_on") then
+        return math.Clamp(cvarInt("cl_nw_hitchance_ovr", 35), 0, 100)
+    end
+    return math.Clamp(cvarInt("cl_nw_hitchance_min", 60), 0, 100)
+end
+
 function NW.hitChanceAllows(ply, wep, target, angle)
-    if not cvarOn("cl_nw_hitchance") then NW.hitChanceState = nil return true end
-    local required = math.Clamp(cvarInt("cl_nw_hitchance_min", 60), 0, 100)
+    local ovr = cvarOn("cl_nw_hitchance_ovr_on")
+    if not (cvarOn("cl_nw_hitchance") or ovr) then NW.hitChanceState = nil return true end
+    local required = NW.activeHitChanceMin()
     if required == 0 then NW.hitChanceState = nil return true end
     local counts = {32, 64, 128}
     local count = counts[math.Clamp(cvarInt("cl_nw_hitchance_quality", 1), 0, 2) + 1]
     local value, source = NW.estimateHitChance(ply, wep, target, angle, count)
     local passed = value ~= nil and value >= required
-    NW.hitChanceState = {value=value, source=source, required=required, passed=passed, time=RealTime(), weapon=wep}
+    NW.hitChanceState = {value=value, source=source, required=required, passed=passed, override=ovr, time=RealTime(), weapon=wep}
     return passed
 end
 
 surface.CreateFont("nw_hitchance_font", {font="Roboto", size=14, weight=600, antialias=true})
 function NW.drawCenterHitChance(ply, drawRow)
-    if not (cvarOn("cl_nw_hitchance") and cvarOn("cl_nw_hitchance_hud")) then return end
+    local ovr = cvarOn("cl_nw_hitchance_ovr_on")
+    if not ((cvarOn("cl_nw_hitchance") or ovr) and cvarOn("cl_nw_hitchance_hud")) then return end
     local state = NW.hitChanceState
     if state and (RealTime() - state.time > 0.3 or state.weapon ~= ply:GetActiveWeapon()) then state = nil end
+    local prefix = ovr and "HC OVR " or "HC "
     local text = NW.L("HC -- / waiting for target")
     local col = Color(170, 180, 195)
     if state then
         if state.value then
-            text = string.format("HC ~%.0f%% / %d%% | %s", state.value, state.required, NW.L(state.passed and "READY" or "WAIT"))
+            text = string.format("%s~%.0f%% / %d%% | %s", prefix, state.value, state.required, NW.L(state.passed and "READY" or "WAIT"))
             col = state.passed and Color(72, 199, 142) or Color(235, 160, 80)
         else
-            text = "HC -- | " .. NW.L(state.source)
+            text = prefix .. "-- | " .. NW.L(state.source)
         end
     end
     drawRow(NW.L(text), "nw_hitchance_font", col, Color(0, 0, 0, 220), 68)

@@ -1,11 +1,11 @@
 AddCSLuaFile()
 
 NW = NW or {}
-NW_VERSION = "2.4"
-NW_RELEASE_DATE = "23.11.2026"
+NW_VERSION = "2.5W"
+NW_RELEASE_DATE = "01.12.2026"
 NW.LOGO_MAT = CLIENT and Material("neverwin/logo.png", "smooth mips") or nil
 if SERVER then
-    for _, dir in ipairs({ "materials/neverwin", "materials/nw_icons", "materials/nw_skeet", "sound/hitsounds", "sound/killstreaks" }) do
+    for _, dir in ipairs({ "materials/neverwin", "materials/nw_icons", "materials/nw_hud", "sound/hitsounds", "sound/killstreaks", "sound/holiday" }) do
         for _, name in ipairs(file.Find(dir .. "/*", "GAME")) do
             resource.AddFile(dir .. "/" .. name)
         end
@@ -31,6 +31,7 @@ local files = {
     { "cl_manualaa", "cl" },
     { "cl_combat", "cl" },
     { "cl_ui", "cl" },
+    { "cl_holiday", "cl" },
     { "cl_hud", "cl" },
     { "cl_monitor", "cl" },
     { "cl_changelog", "cl" },
@@ -41,6 +42,7 @@ local files = {
     { "cl_features", "cl" },
     { "cl_clientside", "cl" },
     { "cl_extra", "cl" },
+    { "cl_lua_api", "cl" },
     { "cl_menu", "cl" },
     { "sv_mechanics", "sv" },
 }

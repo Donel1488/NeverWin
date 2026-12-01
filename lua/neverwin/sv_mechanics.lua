@@ -13,72 +13,119 @@ local hook = setmetatable({
     end,
 }, { __index = _G.hook })
 
+if SetGlobalBool then SetGlobalBool("nw_sv_active", svOn:GetBool()) end
 timer.Create("nw_sv_alive", 1, 0, function() SetGlobalBool("nw_sv_active", svOn:GetBool()) end)
 
 local dtRecharge = CreateConVar("nw_sv_doubletap_recharge", "0.6", FCVAR_ARCHIVE, "Seconds between double taps", 0.1, 5)
 
 local DT_WINDOW = 0.25
 
+local function isReloadingServer(wep, cmd)
+    if cmd and cmd.KeyDown and cmd:KeyDown(IN_RELOAD) then return true end
+    if NW.isWeaponReloading and NW.isWeaponReloading(wep) then return true end
+    return false
+end
+
+local function resetFireCooldown(ply, wep, now)
+    if wep.SetNextPrimaryFire then wep:SetNextPrimaryFire(now) end
+    if ply.SetNextAttack then ply:SetNextAttack(now) end
+    if wep.IsTFAWeapon and wep.SetStatus and _G.TFA and _G.TFA.Enum and _G.TFA.Enum.STATUS_IDLE then
+        local ok, cur = pcall(wep.GetStatus, wep)
+        if ok and cur and cur ~= _G.TFA.Enum.STATUS_RELOADING then
+            pcall(wep.SetStatus, wep, _G.TFA.Enum.STATUS_IDLE)
+            if wep.SetStatusEnd then pcall(wep.SetStatusEnd, wep, now) end
+        end
+    end
+end
+
 local function doubleTapStep(ply, wep, cmd, cfg)
     local st = ply.dtState
     if not st then
-        st = { wep = nil, npc = 0, phase = 0, ready_at = 0, until_t = 0 }
+        st = {
+            wep = nil, phase = 0, ready_at = 0, until_t = 0,
+            shotSeq = ply.dtShotSeq or 0, clip = -1, block_until = 0, hadAttack = false,
+        }
         ply.dtState = st
     end
 
     local now = CurTime()
     local npf = wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() or 0
+    local clip = wep.Clip1 and wep:Clip1() or -1
 
     if not (cfg.double_tap and is_firearm(wep)) or cfg.rapidfire then
-        st.wep, st.npc, st.phase = wep, npf, 0
-        if ply:GetNWFloat("nw_dt_ready", 0) ~= 0 then ply:SetNWFloat("nw_dt_ready", 0) end
+        st.wep, st.phase = wep, 0
+        st.shotSeq = ply.dtShotSeq or 0
+        st.clip = clip
+        st.hadAttack = false
+        ply.dtBonusActive = false
+        if ply.GetNWFloat and ply:GetNWFloat("nw_dt_ready", 0) ~= 0 then ply:SetNWFloat("nw_dt_ready", 0) end
         return
     end
 
     if st.wep ~= wep then
-        st.wep, st.npc, st.phase = wep, npf, 0
+        local wasSwitch = (st.wep ~= nil)
+        st.wep = wep
+        st.phase = 0
+        st.shotSeq = ply.dtShotSeq or 0
+        st.clip = clip
+        st.block_until = wasSwitch and (now + 0.18) or 0
+        st.hadAttack = false
+        ply.dtBonusActive = false
+        if wasSwitch then return end
+    end
+
+    local reloading = isReloadingServer(wep, cmd)
+    local newBullet = (ply.dtShotSeq or 0) ~= st.shotSeq and ply.dtShotWep == wep
+    local bulletFired = newBullet and (st.phase == 2 or (now - (ply.dtShotTime or 0)) <= 0.15)
+    local projFired = not bulletFired and not reloading and now >= (st.block_until or 0)
+        and st.hadAttack and clip >= 0 and st.clip > 0 and clip < st.clip
+
+    if reloading or clip == 0 then
+        if st.phase == 2 and (bulletFired or (clip == 0 and st.clip > 0)) then
+            st.ready_at = now + dtRecharge:GetFloat()
+            if ply.SetNWFloat then ply:SetNWFloat("nw_dt_ready", st.ready_at) end
+        end
+        st.phase = 0
+        st.shotSeq = ply.dtShotSeq or 0
+        st.clip = clip
+        st.block_until = math.max(st.block_until or 0, math.max(npf, now) + 0.08)
+        st.hadAttack = false
+        ply.dtBonusActive = false
+        return
     end
 
     if st.phase == 0 then
-        local fired = npf > st.npc + 0.005 and npf > now
-        if fired and now >= st.ready_at and wep:Clip1() ~= 0 then
-            st.phase = 1
+        if (bulletFired or projFired) and now >= st.ready_at and now >= (st.block_until or 0) and clip ~= 0 then
+            st.shotSeq = ply.dtShotSeq or 0
             st.until_t = now + DT_WINDOW
-            wep:SetNextPrimaryFire(now)
-        end
-    end
-
-    if st.phase == 1 then
-        if now > st.until_t or wep:Clip1() == 0 then
-            st.phase = 0
+            resetFireCooldown(ply, wep, now)
+            cmd:RemoveKey(IN_ATTACK)
+            st.phase = 2
+            ply.dtBonusActive = true
         else
-            wep:SetNextPrimaryFire(now)
-            if wep.Primary and wep.Primary.Automatic == false then
-                cmd:RemoveKey(IN_ATTACK)
-                st.phase = 2
-            else
-                cmd:AddKey(IN_ATTACK)
-                st.phase = 3
-            end
+            st.shotSeq = ply.dtShotSeq or 0
+            ply.dtBonusActive = false
         end
     elseif st.phase == 2 then
-        wep:SetNextPrimaryFire(now)
-        cmd:AddKey(IN_ATTACK)
-        st.phase = 3
-    elseif st.phase == 3 then
-        if npf > st.npc + 0.005 and npf > now then
+        if bulletFired or projFired then
             st.phase = 0
+            st.shotSeq = ply.dtShotSeq or 0
             st.ready_at = now + dtRecharge:GetFloat()
-            ply:SetNWFloat("nw_dt_ready", st.ready_at)
+            if ply.SetNWFloat then ply:SetNWFloat("nw_dt_ready", st.ready_at) end
+            ply.dtBonusActive = false
         elseif now > st.until_t then
             st.phase = 0
+            st.shotSeq = ply.dtShotSeq or 0
+            ply.dtBonusActive = false
         else
-            wep:SetNextPrimaryFire(now)
+            resetFireCooldown(ply, wep, now)
             cmd:AddKey(IN_ATTACK)
+            ply.dtBonusActive = true
         end
     end
 
-    st.npc = wep:GetNextPrimaryFire()
+    st.clip = clip
+    st.hadAttack = cmd:KeyDown(IN_ATTACK)
 end
 
 hook.Add("StartCommand", "weapon_server_mechanics", function(ply, cmd)
@@ -207,10 +254,18 @@ hook.Add("EntityFireBullets", "weapon_global_bullet_hook", function(ent, data)
     local shot
 
     if IsValid(ent) and ent:IsPlayer() then
+        local now = CurTime()
+        if ent.dtShotTime ~= now then
+            ent.dtShotSeq = (ent.dtShotSeq or 0) + 1
+            ent.dtShotTime = now
+            ent.dtShotWep = ent:GetActiveWeapon()
+        end
+
         local cfg = get_cfg(ent)
         if cfg.master_active then
             local target_pos, is_vis, target_ent = get_aim_target(ent, cfg)
-            if cfg.aimbot_toggle and cfg.aimbot_mode == 2 and target_pos and is_vis then
+            local redirectBonus = ent.dtBonusActive and cfg.aimbot_toggle and not cfg.cs_mode
+            if cfg.aimbot_toggle and (cfg.aimbot_mode == 2 or redirectBonus) and target_pos and is_vis then
                 data.Dir = (target_pos - data.Src):GetNormalized()
                 if cfg.norecoil then data.Spread = Vector(0, 0, 0) end
                 modified = true
@@ -311,7 +366,7 @@ end
 local function killFxKind(att)
     if not (IsValid(att) and att:IsPlayer()) then return 0 end
     local cfg = get_cfg(att)
-    if cfg.master_active and not cfg.cs_mode and (cfg.kill_fx or 0) > 0 then return cfg.kill_fx == 5 and 0 or cfg.kill_fx end
+    if cfg.master_active and not cfg.cs_mode and (cfg.kill_fx or 0) > 0 then return cfg.kill_fx end
     return 0
 end
 
@@ -323,7 +378,7 @@ local function fxTry(owner)
 end
 
 local function sendKillFx3D(att, kind, pos)
-    if kind ~= 6 or not IsValid(att) or not pos then return end
+    if (kind ~= 5 and kind ~= 6) or not IsValid(att) or not pos then return end
     net.Start("nw_killfx_3d", true)
         net.WriteUInt(kind, 3)
         net.WriteVector(pos)

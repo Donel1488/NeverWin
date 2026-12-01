@@ -861,7 +861,6 @@ local function buildSoundPicker(parent)
     end, "cl_nw_hitsound_type")
 end
 
-
 local function OpenNeverwinMenu()
     if IsValid(NW.MainFrame) then
         if IsValid(NW.EspPreviewFrame) then NW.EspPreviewFrame:Remove() NW.EspPreviewFrame = nil end
@@ -893,7 +892,9 @@ local function OpenNeverwinMenu()
     NW.MainFrame:MakePopup()
     NW.MainFrame:SetAlpha(0)
     NW.MainFrame:AlphaTo(255, 0.15, 0)
+    if NW.playHolidaySound then NW.playHolidaySound("open") end
     NW.MainFrame.OnRemove = function()
+        if NW.closeBindPopup then NW.closeBindPopup() end
         if IsValid(NW.EspPreviewFrame) then
             NW.EspPreviewFrame:Remove()
             NW.EspPreviewFrame = nil
@@ -901,10 +902,7 @@ local function OpenNeverwinMenu()
     end
     NW.MainFrame.Paint = function(self, w, h)
         applyTheme()
-        local ac  = NW.skin.accent
-        local sec = NW.skin.sec or ac
-        local fx  = NW.skin.fx or "minimal"
-        local sbw = (w < 760) and 152 or 176
+        local sbw = (w < 780) and 158 or 188
 
         draw.RoundedBox(NW.skin.wr, 0, 0, w, h, NW.skin.line)
         draw.RoundedBox(NW.skin.wr, 1, 1, w - 2, h - 2, NW.skin.bg)
@@ -912,8 +910,10 @@ local function OpenNeverwinMenu()
         draw.RoundedBoxEx(NW.skin.wr, 1, 1, sbw, h - 2, NW.skin.panel, true, false, true, false)
         surface.SetDrawColor(NW.skin.line)
         surface.DrawRect(sbw + 1, 1, 1, h - 2)
+        if NW.skin.frost and NW.drawWinterFrost then NW.drawWinterFrost(w, h) end
     end
     NW.MainFrame.PaintOver = function(self, w, h)
+        if cvarOn("cl_nw_menu_garland") and NW.drawHolidayGarland then NW.drawHolidayGarland(w, h) end
         local ac = NW.skin.accent
         surface.SetDrawColor(ac.r, ac.g, ac.b, self.resizing and 240 or 135)
         for i = 0, 2 do
@@ -922,100 +922,199 @@ local function OpenNeverwinMenu()
         end
     end
 
-    local header = vgui.Create("DPanel", NW.MainFrame)
-    header:Dock(TOP)
-    header:SetTall(58)
-    header.Paint = function(self, w, h)
-        local ac  = NW.skin.accent
-        local sec = NW.skin.sec or ac
-        local fx  = NW.skin.fx or "minimal"
-        local sub = NW.skin.sub or "COBALT"
-        local now = CurTime()
-
-        if fx == "minimal" then
-            if NW.LOGO_MAT and not NW.LOGO_MAT:IsError() then
-                surface.SetMaterial(NW.LOGO_MAT)
-                surface.SetDrawColor(255, 255, 255, 255)
-                surface.DrawTexturedRectUV(20, 17, 24, 24, 480 / 1536, 150 / 1024, 1050 / 1536, 720 / 1024)
+    local function attachWindowDrag(pnl)
+        pnl.OnMousePressed = function(self, code)
+            if code ~= MOUSE_LEFT then return end
+            local fx, fy = NW.MainFrame:GetPos()
+            self.grab = { gui.MouseX() - fx, gui.MouseY() - fy }
+            self:MouseCapture(true)
+        end
+        pnl.OnMouseReleased = function(self)
+            if self.grab and IsValid(NW.MainFrame) then
+                local fx, fy = NW.MainFrame:GetPos()
+                RunConsoleCommand("cl_nw_ui_x", tostring(math.Round(fx)))
+                RunConsoleCommand("cl_nw_ui_y", tostring(math.Round(fy)))
             end
-            draw.SimpleText("NEVERWIN", "nw_ui_tab", 56, 14, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-            draw.SimpleText(sub, "nw_ui_small", 56, 33, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-            surface.SetDrawColor(NW.skin.line)
-            surface.DrawRect(178, h - 1, w - 192, 1)
-            return
+            self.grab = nil
+            self:MouseCapture(false)
         end
-
-        for i = 0, 12 do
-            local a = math.floor((1 - i / 13) ^ 2 * 24)
-            surface.SetDrawColor(ac.r, ac.g, ac.b, a)
-            surface.DrawRect(1, 1 + i * 3, 176, 3)
+        pnl.Think = function(self)
+            if not self.grab or not IsValid(NW.MainFrame) then return end
+            local x = math.Clamp(gui.MouseX() - self.grab[1], 0, math.max(0, ScrW() - NW.MainFrame:GetWide()))
+            local y = math.Clamp(gui.MouseY() - self.grab[2], 0, math.max(0, ScrH() - NW.MainFrame:GetTall()))
+            NW.MainFrame:SetPos(x, y)
+            if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
+                NW.EspPreviewFrame.SyncDock()
+            end
         end
+    end
 
-        draw.RoundedBox(8, 18, 13, 32, 32, Color(ac.r, ac.g, ac.b, 44))
-        draw.RoundedBox(8, 19, 14, 30, 30, Color(ac.r, ac.g, ac.b, 24))
+    local sidebar = vgui.Create("DPanel", NW.MainFrame)
+    sidebar:Dock(LEFT)
+    sidebar:SetWide((initW < 780) and 158 or 188)
+    sidebar:DockPadding(0, 0, 0, 0)
+
+    local sideBrand = vgui.Create("DPanel", sidebar)
+    sideBrand:Dock(TOP)
+    sideBrand:SetTall(64)
+    attachWindowDrag(sideBrand)
+    sideBrand.Paint = function(self, w, h)
+        local ac = NW.skin.accent
         if NW.LOGO_MAT and not NW.LOGO_MAT:IsError() then
             surface.SetMaterial(NW.LOGO_MAT)
             surface.SetDrawColor(255, 255, 255, 255)
-            surface.DrawTexturedRectUV(20, 15, 28, 28, 480 / 1536, 150 / 1024, 1050 / 1536, 720 / 1024)
+            surface.DrawTexturedRectUV(15, 21, 28, 28, 480 / 1536, 150 / 1024, 1050 / 1536, 720 / 1024)
         else
-            draw.SimpleText("N", "nw_ui_title", 34, 28, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText("N", "nw_ui_tab", 29, 35, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
-
-        draw.SimpleText("NEVERWIN", "nw_ui_tab", 58, 13, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-        draw.SimpleText("v" .. NW_VERSION .. "  |  " .. sub, "nw_ui_small", 58, 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-
+        if cvarOn("cl_nw_menu_hat") then NW.drawHolidayHat(15, 7, 27) end
+        draw.SimpleText("NEVERWIN", "nw_ui_tab", 52, 26, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        local verTxt = tostring(NW_VERSION or "2.5W")
+        surface.SetFont("nw_ui_cat")
+        local vw = surface.GetTextSize(verTxt) + 10
+        draw.RoundedBox(4, 52, 37, vw, 15, Color(ac.r, ac.g, ac.b, 36))
+        _G.draw.SimpleText(verTxt, "nw_ui_cat", 52 + vw / 2, 44.5, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         surface.SetDrawColor(NW.skin.line)
-        surface.DrawRect(178, h - 1, w - 192, 1)
-        surface.SetDrawColor(ac.r, ac.g, ac.b, 180)
-        surface.DrawRect(178, h - 1, 95, 1)
+        surface.DrawRect(12, h - 1, w - 24, 1)
     end
-    header.OnMousePressed = function(self, code)
-        if code ~= MOUSE_LEFT then return end
-        local fx, fy = NW.MainFrame:GetPos()
-        self.grab = { gui.MouseX() - fx, gui.MouseY() - fy }
-        self:MouseCapture(true)
+
+    local avatar = vgui.Create("AvatarImage", sidebar)
+    avatar:SetSize(32, 32)
+    avatar:SetMouseInputEnabled(false)
+    if IsValid(LocalPlayer()) then avatar:SetPlayer(LocalPlayer(), 64) end
+    avatar.PaintOver = function(self, w, h)
+        local ac = NW.skin.accent
+        surface.SetDrawColor(ac.r, ac.g, ac.b, 190)
+        surface.DrawOutlinedRect(0, 0, w, h)
     end
-    header.OnMouseReleased = function(self)
-        if self.grab and IsValid(NW.MainFrame) then
-            local fx, fy = NW.MainFrame:GetPos()
-            RunConsoleCommand("cl_nw_ui_x", tostring(math.Round(fx)))
-            RunConsoleCommand("cl_nw_ui_y", tostring(math.Round(fy)))
+
+    function sidebar:PerformLayout(w, h)
+        avatar:SetPos(16, h - 46)
+    end
+
+    sidebar.Paint = function(self, w, h)
+        avatar:SetVisible(true)
+        local lp = LocalPlayer()
+        local nick = IsValid(lp) and lp:Nick() or "player"
+        local ac = NW.skin.accent
+
+        if cvarOn("cl_nw_menu_tree") and NW.drawSidebarTree then NW.drawSidebarTree(w, h) end
+
+        local cy = h - 56
+        draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.line)
+        draw.RoundedBox(6, 11, cy + 1, w - 22, 44, NW.skin.row)
+        _G.draw.SimpleText(utf8Head(nick, 13), "nw_ui_small", 56, cy + 15, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.5W"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.RoundedBox(4, 42, cy + 31, 8, 8, NW.skin.row)
+        draw.RoundedBox(3, 43, cy + 32, 6, 6, NW.skin.on)
+    end
+
+    local header = vgui.Create("DPanel", NW.MainFrame)
+    header:Dock(TOP)
+    header:SetTall(64)
+    attachWindowDrag(header)
+    header.Paint = function(self, w, h)
+        surface.SetDrawColor(NW.skin.line)
+        surface.DrawRect(0, h - 1, w, 1)
+    end
+
+    local topSearchHost = vgui.Create("DPanel", header)
+    topSearchHost:SetTall(32)
+    topSearchHost.Paint = function() end
+
+    local SelectTab
+
+    local quickCfgBtn = vgui.Create("DButton", header)
+    quickCfgBtn:SetText("")
+    quickCfgBtn:SetSize(116, 32)
+    quickCfgBtn.Paint = function(self, w, h)
+        local hov = self:IsHovered()
+        local rad = math.max(NW.skin.r, 5)
+        draw.RoundedBox(rad, 0, 0, w, h, hov and NW.skin.accent or NW.skin.line)
+        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and NW.skin.rowHov or NW.skin.row)
+        local cur = (NW.selectedConfig and NW.selectedConfig ~= "") and NW.selectedConfig or NW.L("Config")
+        _G.draw.SimpleText(utf8Head(cur, 11), "nw_ui_small", 10, h / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText("▾", "nw_ui_small", w - 11, h / 2, NW.skin.accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    quickCfgBtn.DoClick = function(self)
+        local list = listConfigs()
+        if not DermaMenu or #list == 0 then
+            if SelectTab then SelectTab(9) end
+            return
         end
-        self.grab = nil
-        self:MouseCapture(false)
+        local menu = DermaMenu()
+        menu.Paint = function(_, mw, mh)
+            draw.RoundedBox(NW.skin.r, 0, 0, mw, mh, NW.skin.line)
+            draw.RoundedBox(NW.skin.r, 1, 1, mw - 2, mh - 2, NW.skin.panel)
+            return true
+        end
+        for _, cfg in ipairs(list) do
+            local sel = (NW.selectedConfig == cfg)
+            local opt = menu:AddOption(cfg, function()
+                NW.selectedConfig = cfg
+                loadConfig(cfg)
+            end)
+            if opt then
+                opt:SetText("")
+                opt:SetTall(26)
+                opt.Paint = function(sOpt, ow, oh)
+                    if sOpt:IsHovered() or sel then
+                        draw.RoundedBox(NW.skin.r, 4, 2, ow - 8, oh - 4, sOpt:IsHovered() and NW.skin.rowHov or NW.skin.row)
+                    end
+                    _G.draw.SimpleText(cfg, "nw_ui_small", 12, oh / 2, sel and NW.skin.accent or NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    return true
+                end
+            end
+        end
+        if menu.SetMinimumWidth then menu:SetMinimumWidth(130) end
+        local sx, sy = self:LocalToScreen(0, self:GetTall() + 2)
+        if menu.Open then menu:Open(sx, sy) end
     end
-    header.Think = function(self)
-        if not self.grab then return end
-        local x = math.Clamp(gui.MouseX() - self.grab[1], 0, math.max(0, ScrW() - NW.MainFrame:GetWide()))
-        local y = math.Clamp(gui.MouseY() - self.grab[2], 0, math.max(0, ScrH() - NW.MainFrame:GetTall()))
-        NW.MainFrame:SetPos(x, y)
-        if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
-            NW.EspPreviewFrame.SyncDock()
+
+    local quickSaveBtn = vgui.Create("DButton", header)
+    quickSaveBtn:SetText("")
+    quickSaveBtn:SetSize(56, 32)
+    quickSaveBtn.Paint = function(self, w, h)
+        local hov = self:IsHovered()
+        local ac = NW.skin.accent
+        local rad = math.max(NW.skin.r, 5)
+        draw.RoundedBox(rad, 0, 0, w, h, ac)
+        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and Color(ac.r, ac.g, ac.b, 62) or Color(ac.r, ac.g, ac.b, 32))
+        draw.SimpleText("Save", "nw_ui_small", w / 2, h / 2, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    quickSaveBtn.DoClick = function()
+        if NW.selectedConfig and NW.selectedConfig ~= "" then
+            saveConfig(NW.selectedConfig, "update")
+        elseif SelectTab then
+            SelectTab(9)
         end
     end
 
     local master = vgui.Create("DButton", header)
     master:SetText("")
-    master:SetSize(150, 32)
+    master:SetSize(124, 32)
     master.anim = cvarOn("cl_weapon_master_active") and 1 or 0
     function master:Paint(w, h)
         local on = cvarOn("cl_weapon_master_active")
         self.anim = Lerp(FrameTime() * 12, self.anim, on and 1 or 0)
         local col = LerpColor(self.anim, NW.skin.off, NW.skin.on)
-        draw.RoundedBox(16, 0, 0, w, h, Color(col.r, col.g, col.b, self:IsHovered() and 60 or 38))
-        draw.RoundedBox(5, 14, h / 2 - 5, 10, 10, col)
-        draw.SimpleText(on and "ENABLED" or "DISABLED", "nw_ui_tab", 34, h / 2, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        local rad = math.max(NW.skin.r + 1, 6)
+        draw.RoundedBox(rad, 0, 0, w, h, Color(col.r, col.g, col.b, self:IsHovered() and 62 or 34))
+        draw.RoundedBox(4, 11, h / 2 - 4, 8, 8, col)
+        draw.SimpleText(on and "ENABLED" or "DISABLED", "nw_ui_small", 26, h / 2, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
     function master:DoClick()
         local new = not cvarOn("cl_weapon_master_active")
         RunConsoleCommand("cl_weapon_master_active", new and "1" or "0")
+        if NW.playHolidaySound then NW.playHolidaySound(new and "on" or "off") end
     end
 
     local close = vgui.Create("DButton", header)
     close:SetText("")
     close:SetSize(32, 32)
     function close:Paint(w, h)
-        draw.RoundedBox(16, 0, 0, w, h, self:IsHovered() and NW.skin.off or NW.skin.row)
+        local rad = math.max(NW.skin.r + 1, 6)
+        draw.RoundedBox(rad, 0, 0, w, h, self:IsHovered() and NW.skin.off or NW.skin.row)
         draw.SimpleText("×", "nw_ui_title", w / 2, h / 2 - 1, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     function close:DoClick()
@@ -1024,71 +1123,24 @@ local function OpenNeverwinMenu()
     end
 
     function header:PerformLayout(w, h)
-        close:SetPos(w - 32 - 14, (h - 32) / 2)
-        master:SetPos(w - 32 - 14 - 150 - 10, (h - 32) / 2)
-    end
-
-    local sidebar = vgui.Create("DPanel", NW.MainFrame)
-    sidebar:Dock(LEFT)
-    sidebar:SetWide(176)
-    sidebar:DockPadding(0, 14, 0, 0)
-    local avatar = vgui.Create("AvatarImage", sidebar)
-    avatar:SetSize(34, 34)
-    avatar:SetMouseInputEnabled(false)
-    if IsValid(LocalPlayer()) then avatar:SetPlayer(LocalPlayer(), 64) end
-    avatar.PaintOver = function(self, w, h)
-        local ac = NW.skin.accent
-        surface.SetDrawColor(ac.r, ac.g, ac.b, 200)
-        surface.DrawOutlinedRect(0, 0, w, h)
-    end
-
-    function sidebar:PerformLayout(w, h)
-        avatar:SetPos(14, h - 50)
-    end
-
-    sidebar.Paint = function(self, w, h)
-        avatar:SetVisible(true)
-        local lp = LocalPlayer()
-        local nick = IsValid(lp) and lp:Nick() or "player"
-        local ac   = NW.skin.accent
-        local sec  = NW.skin.sec or ac
-        local fx   = NW.skin.fx or "minimal"
-        local tag  = NW.skin.tag or "Neverwin  |  lifetime"
-        local now  = CurTime()
-
-        if fx == "minimal" then
-            surface.SetDrawColor(NW.skin.line)
-            surface.DrawRect(14, h - 62, w - 28, 1)
-            _G.draw.SimpleText(utf8Head(nick, 14), "nw_ui_small", 56, h - 46, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-            draw.SimpleText("NEVERWIN", "nw_ui_small", 56, h - 28, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-            return
-        end
-        for i = 0, 10 do
-            local a = math.floor((1 - i / 11) ^ 2 * 22)
-            surface.SetDrawColor(ac.r, ac.g, ac.b, a)
-            surface.DrawRect(1, h - 62 + i * 5, w - 2, 5)
-        end
-
-        surface.SetDrawColor(NW.skin.line)
-        surface.DrawRect(14, h - 62, w - 28, 1)
-        surface.SetDrawColor(ac.r, ac.g, ac.b, 175)
-        surface.DrawRect(14, h - 62, 48, 1)
-
-        draw.RoundedBox(8, 12, h - 52, 38, 38, Color(ac.r, ac.g, ac.b, 55))
-        draw.RoundedBox(8, 14, h - 50, 34, 34, Color(ac.r, ac.g, ac.b, 38))
-        draw.SimpleText(utf8First(nick), "nw_ui_tab", 31, h - 33, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-
-        local pulse = 0.65 + 0.35 * math.sin(now * 4)
-        draw.RoundedBox(5, 42, h - 22, 10, 10, NW.skin.panel)
-        draw.RoundedBox(4, 43, h - 21, 8, 8, Color(ac.r, ac.g, ac.b, math.floor(255 * pulse)))
-
-        draw.SimpleText(utf8Head(nick, 14), "nw_ui_small", 56, h - 48, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-        draw.SimpleText(tag, "nw_ui_small", 56, h - 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        local garlandPad = cvarOn("cl_nw_menu_garland") and 4 or 0
+        local cy = math.floor((h - 32) / 2) + garlandPad
+        local rx = w - 12 - 32
+        close:SetPos(rx, cy)
+        rx = rx - 8 - 124
+        master:SetPos(rx, cy)
+        rx = rx - 6 - 56
+        quickSaveBtn:SetPos(rx, cy)
+        rx = rx - 6 - 116
+        quickCfgBtn:SetPos(rx, cy)
+        local sw = math.max(120, rx - 14 - 12)
+        topSearchHost:SetPos(14, cy)
+        topSearchHost:SetSize(sw, 32)
     end
 
     local holder = vgui.Create("DPanel", NW.MainFrame)
     holder:Dock(FILL)
-    holder:DockMargin(14, 8, 10, 14)
+    holder:DockMargin(14, 10, 10, 12)
     holder.Paint = function() end
 
     local pages, tabs, searchEntries = {}, {}, {}
@@ -1112,7 +1164,7 @@ local function OpenNeverwinMenu()
         end
     end
 
-    local function SelectTab(i)
+    SelectTab = function(i)
         if IsValid(searchEntry) and searchEntry:GetValue() ~= "" then searchEntry:SetText("") end
         if IsValid(searchResults) then searchResults:SetVisible(false) end
         NW.lastTab = i
@@ -1123,7 +1175,7 @@ local function OpenNeverwinMenu()
         updatePreviewVisibility()
     end
 
-    searchEntry, searchResults = NW.addMenuSearch(holder, searchEntries, pages, SelectTab)
+    searchEntry, searchResults = NW.addMenuSearch(holder, searchEntries, pages, SelectTab, topSearchHost)
 
     local function getResizeMode(frame, mx, my)
         local w, h = frame:GetSize()
@@ -1203,7 +1255,7 @@ local function OpenNeverwinMenu()
 
             self:SetPos(nx, ny)
             self:SetSize(nw, nh)
-            local sbw = (nw < 760) and 152 or 176
+            local sbw = (nw < 780) and 158 or 188
             if sidebar:GetWide() ~= sbw then sidebar:SetWide(sbw) end
             if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
                 NW.EspPreviewFrame.SyncDock()
@@ -1213,7 +1265,7 @@ local function OpenNeverwinMenu()
             local ch = math.Clamp(cvarInt("cl_nw_ui_h", 620), 440, math.max(440, ScrH() - 10))
             if math.abs(self:GetWide() - cw) > 2 or math.abs(self:GetTall() - ch) > 2 then
                 self:SetSize(cw, ch)
-                local sbw = (cw < 760) and 152 or 176
+                local sbw = (cw < 780) and 158 or 188
                 if sidebar:GetWide() ~= sbw then sidebar:SetWide(sbw) end
                 if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
                     NW.EspPreviewFrame.SyncDock()
@@ -1253,11 +1305,12 @@ local function OpenNeverwinMenu()
     local function makeSubTabs(container, names, key)
         local bar = vgui.Create("DPanel", container)
         bar:Dock(TOP)
-        bar:SetTall(32)
-        bar:DockMargin(0, 0, 8, 6)
+        bar:SetTall(36)
+        bar:DockMargin(0, 0, 8, 10)
         bar.Paint = function(self, w, h)
-            surface.SetDrawColor(NW.skin.line)
-            surface.DrawRect(0, h - 1, w, 1)
+            local rad = math.max(NW.skin.r + 2, 6)
+            draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
         end
 
         local subs, btns = {}, {}
@@ -1273,16 +1326,22 @@ local function OpenNeverwinMenu()
             local b = vgui.Create("DButton", bar)
             b:SetText("")
             surface.SetFont("nw_ui_small")
-            b.btnW = surface.GetTextSize(NW.L(name)) + 16
+            b.btnW = surface.GetTextSize(NW.L(name)) + 22
             b:SetSize(b.btnW, 28)
             b.anim = 0
             function b:Paint(w, h)
-                self.anim = Lerp(FrameTime() * 14, self.anim, self.active and 1 or 0)
-                local ncol = LerpColor(self.anim, self:IsHovered() and NW.skin.text or NW.skin.dim, NW.skin.text)
-                draw.SimpleText(name, "nw_ui_small", w / 2, h / 2 - 1, ncol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                self.anim = Lerp(FrameTime() * 15, self.anim, self.active and 1 or 0)
+                local rad = math.max(NW.skin.r, 5)
+                local ac = NW.skin.accent
                 if self.anim > 0.02 then
-                    draw.RoundedBox(1, 6, h - 3, w - 12, 2, Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 255 * self.anim))
+                    draw.RoundedBox(rad, 0, 0, w, h, Color(ac.r, ac.g, ac.b, math.floor(55 * self.anim)))
+                    draw.RoundedBox(rad, 1, 1, w - 2, h - 2, Color(NW.skin.rowHov.r, NW.skin.rowHov.g, NW.skin.rowHov.b, math.floor(245 * self.anim)))
+                    draw.RoundedBox(1, 8, h - 3, w - 16, 2, Color(ac.r, ac.g, ac.b, math.floor(240 * self.anim)))
+                elseif self:IsHovered() then
+                    draw.RoundedBox(rad, 0, 0, w, h, NW.skin.row)
                 end
+                local ncol = LerpColor(self.anim, self:IsHovered() and NW.skin.text or NW.skin.dim, NW.skin.text)
+                draw.SimpleText(name, "nw_ui_small", w / 2, h / 2, ncol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
             end
             b.DoClick = function() choose(i) end
             btns[i] = b
@@ -1298,17 +1357,17 @@ local function OpenNeverwinMenu()
 
         function bar:PerformLayout(w, h)
             if w <= 10 then return end
-            local x, y = 2, 2
+            local x, y = 4, 4
             local rowH = 28
             for _, b in ipairs(btns) do
                 local bw = b.btnW or 64
-                if x > 2 and (x + bw > w - 2) then
-                    x = 2
-                    y = y + rowH + 2
+                if x > 4 and (x + bw > w - 4) then
+                    x = 4
+                    y = y + rowH + 3
                 end
                 b:SetPos(x, y)
                 b:SetSize(bw, rowH)
-                x = x + bw + 2
+                x = x + bw + 3
             end
             local neededH = y + rowH + 4
             if math.abs(h - neededH) > 0.5 then
@@ -1320,8 +1379,19 @@ local function OpenNeverwinMenu()
         return subs
     end
 
+    local SIDEBAR_CATEGORIES = {
+        ["Rage"]     = "AIMBOT",
+        ["ESP"]      = "VISUALS",
+        ["Misc"]     = "MISCELLANEOUS",
+        ["Settings"] = "PRESETS & UI",
+    }
+
     local function NewPage(name, icon, subnames)
         local i = #pages + 1
+        local cat = SIDEBAR_CATEGORIES[name]
+        if cat and NW.makeSidebarCategory then
+            NW.makeSidebarCategory(sidebar, cat)
+        end
         local custom = "nw_icons/" .. (name == "Rage" and "aimbot" or string.lower(name)) .. ".png"
         if file.Exists("materials/" .. custom, "GAME") then icon = custom end
         local btn = makeTabButton(sidebar, name, icon)
@@ -1356,11 +1426,11 @@ local function OpenNeverwinMenu()
     local s = NewPage("Rage", "icon16/cross.png", { "Aimbot", "Targets", "FOV circle", "Shooting", "Scanner", "Movement", "Anti-aim" })
     addToggle(s[1], "Enable aimbot", "cl_weapon_aimbot_toggle")
     addCombo(s[1], "Mode", "cl_weapon_aimbot_mode", { "Silent (client)", "Normal", "Magic bullet (server)" })
+    addSlider(s[1], "FOV radius", "cl_weapon_fov", 1, 180)
+    addSlider(s[1], "Smoothing speed", "cl_weapon_aimbot_speed", 1, 60)
     addToggle(s[1], "Aim prediction", "cl_nw_aim_predict")
     addHeader(s[1], "Client-side mode")
     addToggle(s[1], "Client-side mode", "cl_nw_clientside")
-    addSlider(s[1], "FOV radius", "cl_weapon_fov", 1, 180)
-    addSlider(s[1], "Smoothing speed", "cl_weapon_aimbot_speed", 1, 60)
 
     addHeader(s[2], "Targets")
     addToggle(s[2], "Players", "cl_weapon_target_players")
@@ -1380,9 +1450,13 @@ local function OpenNeverwinMenu()
     addToggle(s[4], "Triggerbot", "cl_weapon_triggerbot")
     addHeader(s[4], "Damage threshold")
     addSlider(s[4], "Min damage (0 = off)", "cl_nw_min_damage", 0, 150)
+    addToggle(s[4], "Min damage override", "cl_nw_min_damage_ovr_on")
+    addSlider(s[4], "Override min damage", "cl_nw_min_damage_ovr", 1, 150)
     addHeader(s[4], "Hit Chance")
     addToggle(s[4], "Enable Hit Chance", "cl_nw_hitchance")
     addSlider(s[4], "Minimum Hit Chance (%)", "cl_nw_hitchance_min", 0, 100)
+    addToggle(s[4], "Hit Chance override", "cl_nw_hitchance_ovr_on")
+    addSlider(s[4], "Override Hit Chance (%)", "cl_nw_hitchance_ovr", 0, 100)
     addCombo(s[4], "Accuracy / cost", "cl_nw_hitchance_quality", { "32 samples (fast)", "64 samples (balanced)", "128 samples (precise)" })
     addToggle(s[4], "Show Hit Chance near crosshair", "cl_nw_hitchance_hud")
     addHeader(s[4], "Auto scope")
@@ -1403,9 +1477,11 @@ local function OpenNeverwinMenu()
     addToggle(s[5], "Scanner diagnostics", "cl_nw_rage_hud")
     addHeader(s[6], "Shooting movement")
     addToggle(s[6], "Auto stop", "cl_nw_autostop")
+    addToggle(s[6], "On-land auto stop", "cl_nw_autostop_land")
     addToggle(s[6], "Auto peek", "cl_nw_autopeek")
     addToggle(s[6], "Stop return at obstacles", "cl_nw_autopeek_safe")
     addToggle(s[6], "Show return point", "cl_nw_autopeek_marker")
+    addCombo(s[6], "Auto peek visual", "cl_nw_autopeek_style", { "Classic", "Tether & aura" })
     addToggle(s[6], "Slow walk", "cl_nw_slowwalk")
     addSlider(s[6], "Slow walk speed (%)", "cl_nw_slowwalk_speed", 5, 100)
 
@@ -1414,6 +1490,7 @@ local function OpenNeverwinMenu()
     addCombo(s[7], "Mode", "cl_nw_aa_mode", { "Backwards", "Jitter", "Sideways", "Random" })
     addCombo(s[7], "Pitch", "cl_nw_aa_pitch", { "Off", "Down", "Up" })
     addSlider(s[7], "Jitter range", "cl_nw_aa_jitter", 5, 90)
+    addToggle(s[7], "Freestanding (edge cover)", "cl_nw_aa_freestand")
     addHeader(s[7], "Ghost model")
     addToggle(s[7], "Ghost", "cl_nw_aa_ghost")
     addSlider(s[7], "Ghost opacity (%)", "cl_nw_aa_ghost_alpha", 10, 100)
@@ -1439,6 +1516,9 @@ local function OpenNeverwinMenu()
     addHeader(s[1], "Melee")
     addToggle(s[1], "Autoknife", "cl_nw_autoknife")
     addSlider(s[1], "Autoknife range", "cl_nw_autoknife_range", 30, 150)
+    addHeader(s[1], "Grenade assist")
+    addToggle(s[1], "Auto grenade release", "cl_nw_autogrenade")
+    addSlider(s[1], "Grenade min damage", "cl_nw_autogrenade_dmg", 10, 100)
 
     addToggle(s[2], "Show weapon spread", "cl_nw_spread")
     addCombo(s[2], "Style", "cl_nw_spread_style", { "Outline", "Filled", "Gradient", "Dashed (Rot)", "Circle + Cross" })
@@ -1483,7 +1563,7 @@ local function OpenNeverwinMenu()
     addButton(s[7], "Preview DOUBLE KILL", function() streakTracker.Test(2) end)
     addButton(s[7], "Preview RAMPAGE", function() streakTracker.Test(5) end)
     addHeader(s[7], "Kill effect")
-    addCombo(s[7], "Kill effect", "cl_nw_killfx", { "Off", "Dissolve", "Ignite", "Freeze", "Zero-G", "Sky lightning" }, 0, { 0, 1, 2, 3, 4, 6 })
+    addCombo(s[7], "Kill effect", "cl_nw_killfx", { "Off", "Dissolve", "Ignite", "Freeze", "Zero-G", "Ice burst", "Sky lightning" })
 
     s = NewPage("ESP", "icon16/user_red.png", { "Targets", "Box", "Bars", "Info", "Extra", "Lines", "Chams", "Style", "Tracers", "Glow", "Sound" })
     addToggle(s[1], "Players", "cl_nw_esp_players")
@@ -1556,6 +1636,7 @@ local function OpenNeverwinMenu()
     addToggle(s[5], "Always preview", "cl_nw_grenade_traj_always")
     addToggle(s[5], "Track grenades", "cl_nw_grenade_traj_world")
     addToggle(s[5], "Show 3D blast radius ring", "cl_nw_grenade_traj_radius")
+    addToggle(s[5], "Proximity warning arrows", "cl_nw_grenade_prox")
     addToggle(s[5], "Show wall / floor bounce markers", "cl_nw_grenade_traj_bounces")
     addSlider(s[5], "Trajectory line width", "cl_nw_grenade_traj_width", 1, 8)
     addToggle(s[5], "Rainbow trajectory", "cl_nw_grenade_traj_rainbow")
@@ -1593,32 +1674,54 @@ local function OpenNeverwinMenu()
     addSlider(s[6], "Arrow size", "cl_nw_esp_arrow_size", 6, 24)
 
     addToggle(s[7], "Chams", "cl_nw_chams")
-    addCombo(s[7], "Material", "cl_nw_chams_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere" })
+    addCombo(s[7], "Material", "cl_nw_chams_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
     addSlider(s[7], "Opacity (%)", "cl_nw_chams_alpha", 5, 100)
+    addToggle(s[7], "Overlay rim glow", "cl_nw_chams_overlay")
+    addSlider(s[7], "Fresnel rim power", "cl_nw_chams_fresnel", 1, 15)
     addToggle(s[7], "Through walls", "cl_nw_chams_xqz")
     addToggle(s[7], "Pulse", "cl_nw_chams_pulse")
     addToggle(s[7], "Fade chams with distance", "cl_nw_chams_fade")
+    addToggle(s[7], "Ragdoll chams", "cl_nw_ragdoll_chams")
+    addToggle(s[7], "Ragdolls through walls", "cl_nw_ragdoll_xqz")
     addHeader(s[7], "Chams & Glow budget")
     addSlider(s[7], "Effect range (0 = unlimited)", "cl_nw_effect_range", 0, 20000)
     addSlider(s[7], "Nearest effect targets (0 = all)", "cl_nw_effect_limit", 0, 64)
     addHeader(s[7], "Hands")
     addToggle(s[7], "Hands chams", "cl_nw_hands_chams")
-    addCombo(s[7], "Hands material", "cl_nw_hands_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere" })
+    addCombo(s[7], "Hands material", "cl_nw_hands_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
     addSlider(s[7], "Hands opacity (%)", "cl_nw_hands_alpha", 5, 100)
     addToggle(s[7], "Hands rainbow", "cl_nw_hands_rainbow")
     addColorPicker(s[7], "cl_nw_hands_r", "cl_nw_hands_g", "cl_nw_hands_b")
     addHeader(s[7], "Weapon")
     addToggle(s[7], "Weapon chams", "cl_nw_vm_chams")
-    addCombo(s[7], "Weapon material", "cl_nw_vm_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere" })
+    addCombo(s[7], "Weapon material", "cl_nw_vm_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
+    addToggle(s[7], "Weapon overlay glow", "cl_nw_vm_overlay")
     addSlider(s[7], "Weapon opacity (%)", "cl_nw_vm_alpha", 5, 100)
     addToggle(s[7], "Weapon rainbow", "cl_nw_vm_rainbow")
     addColorPicker(s[7], "cl_nw_vm_r", "cl_nw_vm_g", "cl_nw_vm_b")
     addHeader(s[7], "Local player")
     addToggle(s[7], "Local chams", "cl_nw_self_chams")
-    addCombo(s[7], "Local material", "cl_nw_self_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere" })
+    addCombo(s[7], "Local material", "cl_nw_self_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
     addSlider(s[7], "Local opacity (%)", "cl_nw_self_alpha", 5, 100)
     addToggle(s[7], "Local rainbow", "cl_nw_self_rainbow")
     addColorPicker(s[7], "cl_nw_self_r", "cl_nw_self_g", "cl_nw_self_b")
+    addHeader(s[7], "Shot chams (hit ghost)")
+    addToggle(s[7], "Shot chams", "cl_nw_shotchams")
+    addCombo(s[7], "Shot style", "cl_nw_shotchams_mode", { "Model chams", "Skeleton + Hit capsule", "Model + Hit capsule" })
+    addToggle(s[7], "Only on kill", "cl_nw_shotchams_kill")
+    addToggle(s[7], "Highlight kill shot", "cl_nw_shotchams_kill_hl")
+    addCombo(s[7], "Shot material", "cl_nw_shotchams_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
+    addSlider(s[7], "Ghost duration (sec)", "cl_nw_shotchams_time", 0.3, 4.0, 1)
+    addSlider(s[7], "Shot opacity (%)", "cl_nw_shotchams_alpha", 5, 100)
+    addToggle(s[7], "Shot through walls", "cl_nw_shotchams_xqz")
+    addToggle(s[7], "Shot rainbow", "cl_nw_shotchams_rainbow")
+    addColorPicker(s[7], "cl_nw_shotchams_r", "cl_nw_shotchams_g", "cl_nw_shotchams_b")
+    addHeader(s[7], "Soul particles")
+    addToggle(s[7], "Soul particles", "cl_nw_soul_particles")
+    addCombo(s[7], "Soul trigger", "cl_nw_soul_mode", { "On death", "Target aura", "Both" })
+    addSlider(s[7], "Soul count", "cl_nw_soul_count", 6, 40)
+    addToggle(s[7], "Soul rainbow", "cl_nw_soul_rainbow")
+    addColorPicker(s[7], "cl_nw_soul_r", "cl_nw_soul_g", "cl_nw_soul_b")
 
     addCombo(s[8], "Color mode", "cl_nw_esp_colormode", { "ESP color", "By health", "Rainbow" })
     addCombo(s[8], "ESP font", "cl_weapon_esp_font_style", { "Roboto", "Arial", "Tahoma", "Impact", "Comic Sans MS", "Verdana" })
@@ -1661,6 +1764,7 @@ local function OpenNeverwinMenu()
     addToggle(s[11], "Sound ESP", "cl_nw_sndesp")
     addToggle(s[11], "Footsteps", "cl_nw_sndesp_steps")
     addToggle(s[11], "Jumps and landings", "cl_nw_sndesp_jumps")
+    addToggle(s[11], "Reloads and weapons", "cl_nw_sndesp_weapons")
     addToggle(s[11], "Rings in the world", "cl_nw_sndesp_world")
     addToggle(s[11], "Rings on the radar", "cl_nw_sndesp_radar")
     addToggle(s[11], "Only sounds behind walls", "cl_nw_sndesp_hidden")
@@ -1669,7 +1773,7 @@ local function OpenNeverwinMenu()
     addHeader(s[11], "Ring color")
     addColorPicker(s[11], "cl_nw_sndesp_r", "cl_nw_sndesp_g", "cl_nw_sndesp_b")
 
-    s = NewPage("World", "icon16/world.png", { "Night", "Color", "Bloom", "Skybox", "Fog", "Lighting", "Crosshair", "Weather" })
+    s = NewPage("World", "icon16/world.png", { "Night", "Color", "Bloom", "Skybox", "Fog", "Lighting", "Crosshair", "Weather", "Removals" })
     addToggle(s[1], "Night mode", "cl_nw_world_night")
     addSlider(s[1], "Night intensity (%)", "cl_nw_world_night_amt", 0, 100)
 
@@ -1728,12 +1832,36 @@ local function OpenNeverwinMenu()
     addToggle(s[7], "Rainbow", "cl_nw_xhair_rainbow")
     addHeader(s[7], "Color")
     addColorPicker(s[7], "cl_nw_xhair_r", "cl_nw_xhair_g", "cl_nw_xhair_b")
+    addHeader(s[7], "Penetration & target dot")
+    addToggle(s[7], "Penetration / target dot", "cl_nw_pendot")
+    addToggle(s[7], "Show damage next to dot", "cl_nw_pendot_dmg")
+    addSlider(s[7], "Dot size (px)", "cl_nw_pendot_size", 2, 10)
+    addHeader(s[7], "Scope overlay")
+    addCombo(s[7], "Scope overlay", "cl_nw_scope_overlay", { "Default", "Gradient lines", "Clean (no overlay)" })
+    addSlider(s[7], "Scope line length", "cl_nw_scope_len", 30, 500)
+    addSlider(s[7], "Scope center gap", "cl_nw_scope_gap", 0, 80)
+    addSlider(s[7], "Scope line thickness", "cl_nw_scope_thick", 1, 4)
+    addToggle(s[7], "Dynamic spread gap", "cl_nw_scope_dyn")
+    addToggle(s[7], "Scope rainbow", "cl_nw_scope_rainbow")
+    addColorPicker(s[7], "cl_nw_scope_r", "cl_nw_scope_g", "cl_nw_scope_b")
 
     addToggle(s[8], "Weather", "cl_nw_weather")
     addCombo(s[8], "Type", "cl_nw_weather_type", { "Rain", "Snow", "Sakura Petals" })
     addSlider(s[8], "Amount", "cl_nw_weather_amt", 50, 1200)
     addSlider(s[8], "Wind", "cl_nw_weather_wind", 0, 100)
     addToggle(s[8], "Hide indoors", "cl_nw_weather_indoor")
+
+    addHeader(s[9], "Removals")
+    addToggle(s[9], "Remove screen flash", "cl_nw_rem_flash")
+    addToggle(s[9], "Reduce smoke clutter", "cl_nw_rem_smoke")
+    addToggle(s[9], "Auto-clear decals", "cl_nw_rem_decals")
+    addToggle(s[9], "Bypass post-processing", "cl_nw_rem_postproc")
+    addButton(s[9], "Clear decals now", function()
+        RunConsoleCommand("r_cleardecals")
+    end)
+    addHeader(s[9], "Ragdoll physics")
+    addCombo(s[9], "Ragdoll physics", "cl_nw_ragdoll_phys", { "Default", "Zero gravity", "Force launch", "Heavy drop" })
+    addSlider(s[9], "Ragdoll force (%)", "cl_nw_ragdoll_force", 50, 800)
 
     s = NewPage("Misc", "icon16/cog.png", { "Movement", "Camera", "Viewmodel", "HUD", "Aura", "Trail", "Hat" })
     addHeader(s[1], "BunnyHop & strafing")
@@ -1752,6 +1880,7 @@ local function OpenNeverwinMenu()
     addHeader(s[1], "Jumping")
     addToggle(s[1], "Edge jump", "cl_nw_edgejump")
     addToggle(s[1], "Air duck", "cl_nw_airduck")
+    addToggle(s[1], "Fast ladder", "cl_nw_fastladder")
     addToggle(s[1], "No fall damage (server)", "cl_nw_nofall")
 
     addHeader(s[2], "World FOV")
@@ -1770,6 +1899,14 @@ local function OpenNeverwinMenu()
     addToggle(s[2], "Aspect ratio", "cl_nw_aspect")
     addCombo(s[2], "Aspect preset", "cl_nw_aspect_preset", { "Custom", "4:3 Stretched (1.33)", "5:4 Stretched (1.25)", "16:10 Stretched (1.60)", "16:9 Default (1.78)", "21:9 Ultrawide (2.33)", "1:1 Square (1.00)" })
     addSlider(s[2], "Ratio", "cl_nw_aspect_val", 0.40, 3.00, 2)
+    addHeader(s[2], "Visual recoil")
+    addToggle(s[2], "No visual recoil", "cl_nw_vis_nopunch")
+    addToggle(s[2], "No screen shake", "cl_nw_vis_noshake")
+    addToggle(s[2], "No viewmodel recoil", "cl_nw_vis_novmrecoil")
+    addHeader(s[2], "Scope options")
+    addSlider(s[2], "Scope zoom scale (%)", "cl_nw_scope_fov_scale", 40, 150)
+    addToggle(s[2], "Instant scope", "cl_nw_scope_instant")
+    addToggle(s[2], "Show weapon in scope", "cl_nw_scope_show_vm")
 
     addHeader(s[3], "Viewmodel FOV")
     addToggle(s[3], "Viewmodel FOV", "cl_nw_vmfov")
@@ -1787,11 +1924,12 @@ local function OpenNeverwinMenu()
 
     addHeader(s[4], "Speedometer")
     addToggle(s[4], "Speedometer", "cl_bhop_speedometer")
-    addToggle(s[4], "KZ style (delta, pre & sync)", "cl_nw_speedo_kz")
+    addCombo(s[4], "Speedometer style", "cl_nw_speedo_style", { "Classic", "KZ style (delta, pre & sync)", "Floating graph" })
+    addSlider(s[4], "Velocity Y (%)", "cl_nw_speedo_y", 55, 92)
 
     addHeader(s[4], "Combat indicators")
     addToggle(s[4], "Indicators", "cl_nw_ind")
-    addCombo(s[4], "Indicator style", "cl_nw_ind_style", { "Classic", "Skeet / Gamesense (beta)" })
+    addCombo(s[4], "Indicator style", "cl_nw_ind_style", { "Classic", "Side pills (icons)" })
     addToggle(s[4], "Show aimbot target", "cl_nw_ind_target")
     addSlider(s[4], "Distance from crosshair", "cl_nw_ind_y", 50, 300)
 
@@ -1832,7 +1970,7 @@ local function OpenNeverwinMenu()
     addHeader(s[5], "Player Aura")
     addToggle(s[5], "Enable Player Aura", "cl_nw_aura")
     addToggle(s[5], "3D Aura ring & field", "cl_nw_aura_ring")
-    addCombo(s[5], "Aura style", "cl_nw_aura_style", { "Neon Ring + Glow", "Dual Rotating Rings", "Energy Waves", "3D Cylinder Barrier", "Hexagram Star", "Orbiting Spheres" })
+    addCombo(s[5], "Aura style", "cl_nw_aura_style", { "Neon Ring + Glow", "Dual Rotating Rings", "Energy Waves", "3D Cylinder Barrier", "Hexagram Star", "Orbiting Spheres", "Blizzard" })
     addSlider(s[5], "Aura radius", "cl_nw_aura_radius", 20, 200)
     addSlider(s[5], "Barrier height", "cl_nw_aura_height", 10, 80)
     addSlider(s[5], "Animation speed", "cl_nw_aura_speed", 10, 300)
@@ -1850,7 +1988,7 @@ local function OpenNeverwinMenu()
     addColorPicker(s[5], "cl_nw_aura_r2", "cl_nw_aura_g2", "cl_nw_aura_b2")
     addHeader(s[6], "Local Player Trail")
     addToggle(s[6], "Enable Player Trail", "cl_nw_trail")
-    addCombo(s[6], "Trail style", "cl_nw_trail_style", { "Neon Ribbon", "Dual Foot Beams", "Glowing Orbs", "Energy Rings", "Electric Lightning" })
+    addCombo(s[6], "Trail style", "cl_nw_trail_style", { "Neon Ribbon", "Dual Foot Beams", "Glowing Orbs", "Energy Rings", "Electric Lightning", "Blizzard" })
     addSlider(s[6], "Trail lifetime (sec)", "cl_nw_trail_time", 0.3, 6.0, 1)
     addSlider(s[6], "Trail width", "cl_nw_trail_width", 2, 40)
     addSlider(s[6], "Height offset", "cl_nw_trail_z", 0, 60)
@@ -1877,7 +2015,6 @@ local function OpenNeverwinMenu()
     addHeader(s[7], "Hat secondary color")
     addColorPicker(s[7], "cl_nw_chinahat_r2", "cl_nw_chinahat_g2", "cl_nw_chinahat_b2")
 
-
     s = NewPage("Chat", "icon16/comments.png", { "Killsay", "Messages" })
     addToggle(s[1], "Killsay", "cl_nw_killsay")
     addToggle(s[1], "Also on NPC kills", "cl_nw_killsay_npcs")
@@ -1893,6 +2030,10 @@ local function OpenNeverwinMenu()
     for _, b in ipairs(keybinds) do
         addKeyBinder(s[1], b.label, b.bind, b.mode)
     end
+    addHeader(s[1], "Inline control binds")
+    addButton(s[1], "Clear inline binds", function()
+        if NW.clearCustomBinds then NW.clearCustomBinds() end
+    end)
 
     addToggle(s[2], "Show on-screen notifications", "cl_nw_bind_notify")
     addHeader(s[2], "Bind list widget")
@@ -1909,11 +2050,31 @@ local function OpenNeverwinMenu()
     addButton(s[1], "English / Русский", function()
         RunConsoleCommand("cl_nw_language", NW.language() == "ru" and "en" or "ru")
     end)
-    addCombo(s[1], "Theme", "cl_nw_ui_theme", NW.themeNames, 1, { 1, 2, 3, 4, 5 })
+    addCombo(s[1], "Theme", "cl_nw_ui_theme", NW.themeNames, 1)
     addToggle(s[1], "Rainbow accent", "cl_nw_ui_rainbow")
     addHeader(s[1], "Accent color")
     addColorPicker(s[1], "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b")
 
+    addHeader(s[1], "New Year")
+    addToggle(s[1], "Menu logo hat", "cl_nw_menu_hat")
+    addToggle(s[1], "Player avatar hat", "cl_nw_watermark_hat")
+    addToggle(s[1], "Snow while menu is open", "cl_nw_menu_snow")
+    addToggle(s[1], "Menu garland", "cl_nw_menu_garland")
+    addCombo(s[1], "Garland mode", "cl_nw_menu_garland_mode", { "Accent", "Running", "Twinkle", "Rainbow" })
+    addToggle(s[1], "Sidebar Christmas tree", "cl_nw_menu_tree")
+    addToggle(s[1], "New Year countdown widget", "cl_nw_ny_widget")
+    addButton(s[1], "Reset countdown position", function()
+        local a, b = GetConVar("cl_nw_ny_x"), GetConVar("cl_nw_ny_y")
+        if a then a:SetInt(-1) end
+        if b then b:SetInt(14) end
+    end)
+    addToggle(s[1], "Holiday UI sounds", "cl_nw_holiday_sounds")
+    addSlider(s[1], "Holiday sound volume (%)", "cl_nw_holiday_vol", 0, 100)
+    addToggle(s[1], "Frost breath", "cl_nw_ny_breath")
+    addToggle(s[1], "Snow footprints", "cl_nw_ny_footprints")
+    addToggle(s[1], "Frosty weapon & hands", "cl_nw_ny_frost_vm")
+
+    addToggle(s[2], "Compact gear rows", "cl_nw_ui_nl_compact")
     addSlider(s[2], "Element rounding", "cl_nw_ui_radius", 0, 14)
     addSlider(s[2], "Window rounding", "cl_nw_ui_wradius", 0, 24)
     addSlider(s[2], "Background opacity (%)", "cl_nw_ui_opacity", 50, 100)
@@ -2007,11 +2168,444 @@ local function OpenNeverwinMenu()
     addHeader(pg, "Other")
     addButton(pg, "Reset all to default", resetAll)
 
+    local function clearScrollPage(sp)
+        local title = sp.cardSet and sp.cardSet.title
+        sp.cardSet = nil
+        sp:Clear()
+        if title ~= nil then
+            sp.cardSet = startCardSet(sp, title)
+        end
+    end
+
+    local function targetOf(sp)
+        if NW.contentTarget then return NW.contentTarget(sp) end
+        return sp.GetCanvas and sp:GetCanvas() or sp
+    end
+
+    if NW.LUA_MENU_ENABLED then
+    local luaSub = NewPage("Lua", "icon16/script.png", { "Scripts", "Script UI", "Editor", "Console" })
+    addHeader(luaSub[3], "Script editor")
+    local luaEditorName = addTextEntry(luaSub[3], "Script name...")
+    local luaEditorCode = vgui.Create("DTextEntry", targetOf(luaSub[3]))
+    luaEditorCode:Dock(TOP)
+    luaEditorCode:DockMargin(0, 6, 4, 6)
+    luaEditorCode:SetTall(280)
+    if luaEditorCode.SetMultiline then luaEditorCode:SetMultiline(true) end
+    if luaEditorCode.SetFont then luaEditorCode:SetFont("nw_ui_small") end
+    if luaEditorCode.SetTextColor then luaEditorCode:SetTextColor(NW.skin.text) end
+    if luaEditorCode.SetHighlightColor then luaEditorCode:SetHighlightColor(NW.skin.accent) end
+    if luaEditorCode.SetCursorColor then luaEditorCode:SetCursorColor(NW.skin.accent) end
+    luaEditorCode:SetText([[-- Мой первый Lua-скрипт для Neverwin
+nw.on("hit", function(e)
+    nw.notify("Попал в " .. e.name .. " (-" .. e.damage .. " HP)")
+end)
+]])
+    luaEditorCode.Paint = function(self, w, h)
+        draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.line)
+        draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        if self.DrawTextEntryText then self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.accent) end
+    end
+
+    local function makeLuaSmallBtn(parent, label, accent, onClick)
+        local b = vgui.Create("DButton", parent)
+        b:SetText("")
+        b:SetTall(24)
+        b.nwLabel = label
+        b.nwAccent = accent
+        b.Paint = function(self, w, h)
+            local sk = NW.skin
+            local hov = self:IsHovered()
+            local isAc = self.nwAccent == true
+            local col = isAc and (hov and sk.sec or sk.accent) or (hov and sk.rowHov or sk.panel)
+            draw.RoundedBox(sk.r, 0, 0, w, h, isAc and col or sk.line)
+            draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, col)
+            draw.SimpleText(self.nwLabel, "nw_ui_small", w / 2, h / 2, isAc and Color(8, 12, 18) or sk.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+        b.DoClick = onClick
+        return b
+    end
+
+    local populateLuaScripts, populateLuaControls, populateLuaConsole
+
+    addButton(luaSub[3], "Save & Load", function()
+        if not NW.lua then return end
+        local raw = luaEditorName:GetValue()
+        local fileName, err = NW.lua.saveScript(raw, luaEditorCode:GetValue())
+        if not fileName then
+            notify(err or "Enter a script name (a-z, 0-9, _ and -)", NOTIFY_ERROR)
+            return
+        end
+        local ok, lerr = NW.lua.load(fileName)
+        if ok then
+            notify(NW.L("Script saved & loaded: ") .. NW.lua.displayName(fileName))
+        else
+            notify("Lua: " .. tostring(lerr or "error"), NOTIFY_ERROR)
+        end
+    end)
+    addButton(luaSub[3], "Save only", function()
+        if not NW.lua then return end
+        local fileName, err = NW.lua.saveScript(luaEditorName:GetValue(), luaEditorCode:GetValue())
+        if not fileName then
+            notify(err or "Enter a script name (a-z, 0-9, _ and -)", NOTIFY_ERROR)
+            return
+        end
+        notify(NW.L("Script saved: ") .. NW.lua.displayName(fileName))
+        if populateLuaScripts then populateLuaScripts() end
+    end)
+    addButton(luaSub[3], "Clear editor", function()
+        luaEditorName:SetText("")
+        luaEditorCode:SetText("")
+    end)
+
+    local function addScriptUiControl(parent, fileName, ctrl)
+        local host = targetOf(parent)
+        if ctrl.kind == "toggle" then
+            local row = vgui.Create("DButton", host)
+            row:Dock(TOP)
+            row:DockMargin(0, 3, 4, 3)
+            row:SetTall(34)
+            row:SetText("")
+            row.Paint = function(self, w, h)
+                local sk = NW.skin
+                local on = ctrl.value == true
+                draw.RoundedBox(sk.r, 0, 0, w, h, self:IsHovered() and sk.accent or sk.line)
+                draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, self:IsHovered() and sk.rowHov or sk.row)
+                draw.SimpleText(ctrl.label, "nw_ui_text", 12, h / 2, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                local sw, sh = 38, 18
+                local sx, sy = w - sw - 12, (h - sh) / 2
+                draw.RoundedBox(9, sx, sy, sw, sh, on and sk.accent or sk.line)
+                draw.RoundedBox(7, on and (sx + sw - 16) or (sx + 2), sy + 2, 14, 14, on and Color(8, 12, 18) or sk.dim)
+            end
+            row.DoClick = function()
+                if ctrl.handle then ctrl.handle:set(not ctrl.value) end
+            end
+        elseif ctrl.kind == "slider" then
+            local row = vgui.Create("DPanel", host)
+            row:Dock(TOP)
+            row:DockMargin(0, 3, 4, 3)
+            row:SetTall(44)
+            local dragging = false
+            local function setFromX(x)
+                local w = math.max(1, row:GetWide() - 24)
+                local f = math.Clamp((x - 12) / w, 0, 1)
+                local raw = ctrl.min + (ctrl.max - ctrl.min) * f
+                local mul = 10 ^ (ctrl.dec or 0)
+                local val = math.floor(raw * mul + 0.5) / mul
+                if ctrl.handle then ctrl.handle:set(val) end
+            end
+            row.OnMousePressed = function(self, code)
+                if code ~= MOUSE_LEFT then return end
+                dragging = true
+                self:MouseCapture(true)
+                local lx = self:CursorPos()
+                setFromX(lx)
+            end
+            row.OnMouseReleased = function(self)
+                dragging = false
+                self:MouseCapture(false)
+            end
+            row.Think = function(self)
+                if not dragging then return end
+                local lx = self:CursorPos()
+                setFromX(lx)
+            end
+            row.Paint = function(self, w, h)
+                local sk = NW.skin
+                draw.RoundedBox(sk.r, 0, 0, w, h, sk.line)
+                draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, sk.row)
+                local fmt = (ctrl.dec or 0) > 0 and ("%." .. ctrl.dec .. "f") or "%d"
+                draw.SimpleText(ctrl.label, "nw_ui_text", 12, 12, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                draw.SimpleText(string.format(fmt, ctrl.value), "nw_ui_small", w - 12, 12, sk.accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+                local bx, by, bw, bh = 12, 28, w - 24, 6
+                local frac = math.Clamp((ctrl.value - ctrl.min) / math.max(0.0001, ctrl.max - ctrl.min), 0, 1)
+                draw.RoundedBox(3, bx, by, bw, bh, sk.line)
+                draw.RoundedBox(3, bx, by, math.max(4, bw * frac), bh, sk.accent)
+            end
+        elseif ctrl.kind == "combo" then
+            local row = vgui.Create("DButton", host)
+            row:Dock(TOP)
+            row:DockMargin(0, 3, 4, 3)
+            row:SetTall(34)
+            row:SetText("")
+            row.Paint = function(self, w, h)
+                local sk = NW.skin
+                draw.RoundedBox(sk.r, 0, 0, w, h, self:IsHovered() and sk.accent or sk.line)
+                draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, self:IsHovered() and sk.rowHov or sk.row)
+                draw.SimpleText(ctrl.label, "nw_ui_text", 12, h / 2, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                local cur = ctrl.options[ctrl.value] or ctrl.options[1] or ""
+                draw.SimpleText(cur .. "  ▾", "nw_ui_small", w - 12, h / 2, sk.accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            end
+            row.DoClick = function()
+                if DermaMenu then
+                    local dm = DermaMenu()
+                    for idx, opt in ipairs(ctrl.options) do
+                        dm:AddOption(opt, function()
+                            if ctrl.handle then ctrl.handle:set(idx) end
+                        end)
+                    end
+                    dm:Open()
+                elseif ctrl.handle then
+                    local nxt = (ctrl.value % #ctrl.options) + 1
+                    ctrl.handle:set(nxt)
+                end
+            end
+        elseif ctrl.kind == "color" then
+            local row = vgui.Create("DPanel", host)
+            row:Dock(TOP)
+            row:DockMargin(0, 3, 4, 3)
+            row:SetTall(64)
+            local activeCh = nil
+            local channels = { "r", "g", "b" }
+            local chCols = { Color(230, 80, 80), Color(80, 215, 110), Color(80, 155, 245) }
+            local function updateCh(lx)
+                if not activeCh then return end
+                local w = math.max(1, row:GetWide() - 56)
+                local f = math.Clamp((lx - 12) / w, 0, 1)
+                local cur = ctrl.value or Color(255, 255, 255)
+                local nc = Color(cur.r, cur.g, cur.b, cur.a or 255)
+                nc[channels[activeCh]] = math.floor(f * 255 + 0.5)
+                if ctrl.handle then ctrl.handle:set(nc) end
+            end
+            row.OnMousePressed = function(self, code)
+                if code ~= MOUSE_LEFT then return end
+                local lx, ly = self:CursorPos()
+                if ly >= 22 then
+                    activeCh = math.Clamp(math.floor((ly - 22) / 13) + 1, 1, 3)
+                    self:MouseCapture(true)
+                    updateCh(lx)
+                end
+            end
+            row.OnMouseReleased = function(self)
+                activeCh = nil
+                self:MouseCapture(false)
+            end
+            row.Think = function(self)
+                if not activeCh then return end
+                local lx = self:CursorPos()
+                updateCh(lx)
+            end
+            row.Paint = function(self, w, h)
+                local sk = NW.skin
+                local c = ctrl.value or Color(255, 255, 255)
+                draw.RoundedBox(sk.r, 0, 0, w, h, sk.line)
+                draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, sk.row)
+                draw.SimpleText(ctrl.label, "nw_ui_text", 12, 11, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                draw.RoundedBox(4, w - 34, 8, 22, 48, sk.line)
+                draw.RoundedBox(3, w - 33, 9, 20, 46, c)
+                local bw = w - 56
+                for i = 1, 3 do
+                    local by = 24 + (i - 1) * 13
+                    local frac = (c[channels[i]] or 0) / 255
+                    draw.RoundedBox(3, 12, by, bw, 7, sk.line)
+                    draw.RoundedBox(3, 12, by, math.max(3, bw * frac), 7, chCols[i])
+                end
+            end
+        elseif ctrl.kind == "button" then
+            addButton(parent, ctrl.label, function()
+                if NW.lua then NW.lua.triggerButton(fileName, ctrl) end
+            end)
+        end
+    end
+
+    populateLuaControls = function()
+        if not IsValid(luaSub[2]) then return end
+        clearScrollPage(luaSub[2])
+        local total = 0
+        if NW.lua and type(NW.lua.scripts) == "table" then
+            local names = {}
+            for fn, rec in pairs(NW.lua.scripts) do
+                if rec.loaded and rec.controls and #rec.controls > 0 then
+                    names[#names + 1] = fn
+                end
+            end
+            table.sort(names)
+            for _, fn in ipairs(names) do
+                local rec = NW.lua.scripts[fn]
+                addHeader(luaSub[2], NW.lua.displayName(fn))
+                for _, ctrl in ipairs(rec.controls) do
+                    addScriptUiControl(luaSub[2], fn, ctrl)
+                    total = total + 1
+                end
+            end
+        end
+        if total == 0 then
+            addHeader(luaSub[2], "Active script controls")
+            local empty = vgui.Create("DPanel", targetOf(luaSub[2]))
+            empty:Dock(TOP)
+            empty:DockMargin(0, 4, 4, 4)
+            empty:SetTall(42)
+            empty.Paint = function(self, w, h)
+                draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.line)
+                draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+                draw.SimpleText("No active script controls. Load a script that uses nw.ui.*", "nw_ui_small", 12, h / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+        end
+        luaSub[2]:InvalidateLayout(true)
+    end
+
+    populateLuaConsole = function()
+        if not IsValid(luaSub[4]) then return end
+        clearScrollPage(luaSub[4])
+        addHeader(luaSub[4], "Lua console")
+        addButton(luaSub[4], "Clear log", function()
+            if NW.lua then NW.lua.clearLogs() end
+            populateLuaConsole()
+        end)
+        local logs = (NW.lua and NW.lua.logs) or {}
+        if #logs == 0 then
+            local empty = vgui.Create("DPanel", targetOf(luaSub[4]))
+            empty:Dock(TOP)
+            empty:DockMargin(0, 4, 4, 4)
+            empty:SetTall(40)
+            empty.Paint = function(self, w, h)
+                draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.line)
+                draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+                draw.SimpleText("Lua console is empty.", "nw_ui_small", 12, h / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+        else
+            for i = #logs, 1, -1 do
+                local item = logs[i]
+                local row = vgui.Create("DPanel", targetOf(luaSub[4]))
+                row:Dock(TOP)
+                row:DockMargin(0, 2, 4, 2)
+                row:SetTall(24)
+                row.Paint = function(self, w, h)
+                    draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.row)
+                    local col = item.err and Color(255, 110, 110) or NW.skin.text
+                    local line = "[" .. item.time .. "] [" .. item.tag .. "] " .. item.msg
+                    draw.SimpleText(line, "nw_ui_small", 8, h / 2, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                end
+            end
+        end
+        luaSub[4]:InvalidateLayout(true)
+    end
+
+    populateLuaScripts = function()
+        if not IsValid(luaSub[1]) then return end
+        clearScrollPage(luaSub[1])
+        addHeader(luaSub[1], "Quick actions")
+        addButton(luaSub[1], "Create example scripts", function()
+            if not NW.lua then return end
+            NW.lua.createExamples()
+            notify("Examples created in garrysmod/data/nw_scripts/")
+        end)
+        addButton(luaSub[1], "Reload loaded", function()
+            if not NW.lua then return end
+            local n = NW.lua.reloadAll()
+            notify(NW.L("Reloaded scripts: ") .. tostring(n))
+        end)
+        addButton(luaSub[1], "Unload all", function()
+            if not NW.lua then return end
+            NW.lua.unloadAll()
+        end)
+        addButton(luaSub[1], "Refresh list", function()
+            populateLuaScripts()
+            populateLuaControls()
+            populateLuaConsole()
+        end)
+
+        addHeader(luaSub[1], "Lua scripts")
+        local files = (NW.lua and NW.lua.listFiles()) or {}
+        if #files == 0 then
+            local empty = vgui.Create("DPanel", targetOf(luaSub[1]))
+            empty:Dock(TOP)
+            empty:DockMargin(0, 4, 4, 4)
+            empty:SetTall(44)
+            empty.Paint = function(self, w, h)
+                draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.line)
+                draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+                draw.SimpleText("No Lua scripts yet. Put .lua.txt files in garrysmod/data/nw_scripts/ or click Create example scripts.", "nw_ui_small", 12, h / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+        else
+            for _, fileName in ipairs(files) do
+                local loaded = NW.lua.isLoaded(fileName)
+                local autoOn = NW.lua.isAutoload(fileName)
+                local errMsg = NW.lua.getError(fileName)
+                local confirmDel = false
+
+                local card = vgui.Create("DPanel", targetOf(luaSub[1]))
+                card:Dock(TOP)
+                card:DockMargin(0, 4, 4, 4)
+                card:SetTall(errMsg and 84 or 64)
+                card.Paint = function(self, w, h)
+                    local sk = NW.skin
+                    draw.RoundedBox(sk.r, 0, 0, w, h, loaded and sk.accent or sk.line)
+                    draw.RoundedBox(sk.r, 1, 1, w - 2, h - 2, sk.row)
+                    local dotCol = errMsg and Color(245, 90, 90) or (loaded and Color(95, 225, 130) or sk.dim)
+                    draw.RoundedBox(4, 10, 12, 8, 8, dotCol)
+                    draw.SimpleText(NW.lua.displayName(fileName), "nw_ui_text", 24, 16, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    if errMsg then
+                        draw.SimpleText(errMsg, "nw_ui_small", 10, 70, Color(255, 120, 120), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    end
+                end
+
+                local bToggle = makeLuaSmallBtn(card, loaded and "Unload" or "Load", loaded, function()
+                    if NW.lua.isLoaded(fileName) then
+                        NW.lua.unload(fileName)
+                        notify(NW.L("Script unloaded: ") .. NW.lua.displayName(fileName))
+                    else
+                        NW.lua.load(fileName)
+                    end
+                end)
+                bToggle:SetWide(62)
+
+                local bAuto = makeLuaSmallBtn(card, "Auto", autoOn, function()
+                    NW.lua.setAutoload(fileName, not NW.lua.isAutoload(fileName))
+                    populateLuaScripts()
+                end)
+                bAuto:SetWide(44)
+
+                local bRel = makeLuaSmallBtn(card, "Reload", false, function()
+                    NW.lua.reload(fileName)
+                end)
+                bRel:SetWide(54)
+
+                local bEdit = makeLuaSmallBtn(card, "Edit", false, function()
+                    local content = NW.lua.readScript(fileName) or ""
+                    luaEditorName:SetText(NW.lua.displayName(fileName))
+                    luaEditorCode:SetText(content)
+                    if luaSub[3] and luaSub[3].searchChoose then luaSub[3].searchChoose() end
+                end)
+                bEdit:SetWide(42)
+
+                local bDel = makeLuaSmallBtn(card, "Delete", false, function(self)
+                    if not confirmDel then
+                        confirmDel = true
+                        self.nwLabel = "Confirm?"
+                        return
+                    end
+                    NW.lua.deleteScript(fileName)
+                    notify(NW.L("Script deleted: ") .. NW.lua.displayName(fileName))
+                    populateLuaScripts()
+                    populateLuaControls()
+                end)
+                bDel:SetWide(56)
+
+                card.PerformLayout = function(self, w)
+                    local x = 10
+                    for _, btn in ipairs({ bToggle, bAuto, bRel, bEdit, bDel }) do
+                        btn:SetPos(x, 32)
+                        x = x + btn:GetWide() + 4
+                    end
+                end
+            end
+        end
+        luaSub[1]:InvalidateLayout(true)
+    end
+
+    NW.refreshLuaPage = function()
+        populateLuaScripts()
+        populateLuaControls()
+        populateLuaConsole()
+    end
+    NW.refreshLuaPage()
+    end
+
     local favPage = NewPage("Favorites", "icon16/star.png")
     favPage.isFavorites = true
     local function populateFavorites()
         if not IsValid(favPage) then return end
-        favPage:Clear()
+        clearScrollPage(favPage)
         addHeader(favPage, "Favorite settings")
         local added = 0
         if type(NW.favorites) == "table" and type(NW.favoriteSpecs) == "table" then
@@ -2024,13 +2618,13 @@ local function OpenNeverwinMenu()
                     elseif spec.kind == "slider" then
                         addSlider(favPage, spec.label, spec.cvar, spec.min, spec.max, spec.dec)
                     elseif spec.kind == "combo" then
-                        addCombo(favPage, spec.label, spec.cvar, spec.options, spec.valueOffset, spec.values)
+                        addCombo(favPage, spec.label, spec.cvar, spec.options, spec.valueOffset)
                     end
                 end
             end
         end
         if added == 0 then
-            local empty = vgui.Create("DPanel", favPage:GetCanvas())
+            local empty = vgui.Create("DPanel", targetOf(favPage))
             empty:Dock(TOP)
             empty:DockMargin(0, 6, 8, 6)
             empty:SetTall(42)
@@ -2053,3 +2647,8 @@ end
 
 NW.openMenu = OpenNeverwinMenu
 concommand.Add("neverwin", OpenNeverwinMenu)
+cvars.AddChangeCallback("cl_nw_ui_nl_compact", function()
+    timer.Simple(0, function()
+        if IsValid(NW.MainFrame) and NW.openMenu then NW.openMenu() NW.openMenu() end
+    end)
+end, "nw_nl_compact_refresh")

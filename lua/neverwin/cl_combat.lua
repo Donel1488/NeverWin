@@ -11,7 +11,34 @@ local pitchScale = nil
 
 local autofirePrev = false
 local waitingForChance = false
-local scopeState = { nextPulse = 0, waitUntil = 0 }
+local dtAimHold = false
+local dtClient = { state = 0, wep = nil, until_t = 0, localReady = 0 }
+local scopeState = {
+    wep = nil,
+    nextPulse = 0,
+    waitUntil = 0,
+    zoomSentAt = 0,
+    manualPendingUntil = 0,
+    probeFails = 0,
+    probeActive = false,
+    quickShot = false,
+    autoScoped = false,
+    unscopeRelease = false,
+    unscopeTries = 0,
+}
+local nonZoomCache = {}
+
+local function resetScopeState(clearWeapon)
+    if clearWeapon then scopeState.wep = nil end
+    scopeState.waitUntil = 0
+    scopeState.zoomSentAt = 0
+    scopeState.manualPendingUntil = 0
+    scopeState.probeFails = 0
+    scopeState.probeActive = false
+    scopeState.autoScoped = false
+    scopeState.unscopeRelease = false
+    scopeState.unscopeTries = 0
+end
 local SEMI_AUTO_CLASSES = { weapon_pistol = true, weapon_357 = true, weapon_crossbow = true, weapon_shotgun = true, weapon_rpg = true }
 
 local function isSemiAuto(wep)
@@ -20,17 +47,54 @@ local function isSemiAuto(wep)
     return SEMI_AUTO_CLASSES[wep:GetClass()] == true
 end
 
+local function isReloadingClient(wep)
+    if NW.isWeaponReloading then return NW.isWeaponReloading(wep) end
+    if not IsValid(wep) then return false end
+    if wep.GetActivity and wep:GetActivity() == ACT_VM_RELOAD then
+        local npf = wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() or 0
+        local empty = wep.Clip1 and wep:Clip1() == 0
+        if npf > CurTime() or empty then return true end
+    end
+    return false
+end
+
+local function isHoldAdsWeapon(wep)
+    if not IsValid(wep) then return false end
+    if wep.ArcCW then
+        local cv = GetConVar("arccw_toggleads")
+        return not (cv and cv:GetBool())
+    end
+    if wep.ARC9 then
+        local cv = GetConVar("arc9_toggleads")
+        return not (cv and cv:GetBool())
+    end
+    if wep.IsTFAWeapon then
+        local cv = GetConVar("cl_tfa_ironsights_toggle")
+        return not (cv and cv:GetBool())
+    end
+    return false
+end
+
+local function isDoubleTapReadyClient(ply)
+    if not cvarOn("cl_weapon_doubletap") or cvarOn("cl_weapon_rapidfire") then return false end
+    if _G.GetGlobalBool and not _G.GetGlobalBool("nw_sv_active", true) then return false end
+    if NW.serverAllowed and not NW.serverAllowed(ply) then return false end
+    local now = CurTime()
+    local svReady = (ply.GetNWFloat and ply:GetNWFloat("nw_dt_ready", 0)) or 0
+    return now >= math.max(dtClient.localReady or 0, svReady)
+end
+
 local function weaponReady(ply, ignore_cooldown, slack)
     local wep = ply:GetActiveWeapon()
     if not (IsValid(wep) and is_firearm(wep)) then return nil end
     if wep:Clip1() == 0 then return nil end
-    if wep:GetActivity() == ACT_VM_RELOAD then return nil end
+    if isReloadingClient(wep) then return nil end
     if not ignore_cooldown and wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() > CurTime() + (slack or 0) then return nil end
     return wep
 end
 
-local function triggerbotShouldFire(ply, cmd)
-    local wep = weaponReady(ply, false)
+local function triggerbotShouldFire(ply, cmd, ignore_cooldown)
+    local wep = weaponReady(ply, ignore_cooldown == true)
     if not wep then return false end
 
     local view_ang = NW.realAng or cmd:GetViewAngles()
@@ -42,11 +106,11 @@ local function triggerbotShouldFire(ply, cmd)
     return true, wep, ent
 end
 
-local function autofireShouldFire(ply, cmd)
+local function autofireShouldFire(ply, cmd, ignore_cooldown)
     local cfg = get_cfg(ply)
     if not cfg.aimbot_toggle then return false end
 
-    local wep = weaponReady(ply, cfg.rapidfire)
+    local wep = weaponReady(ply, cfg.rapidfire or ignore_cooldown == true)
     if not wep then return false end
 
     local fwd = (NW.realAng or cmd:GetViewAngles()):Forward()
@@ -63,65 +127,187 @@ local function autofireShouldFire(ply, cmd)
 end
 
 local function handleAutoScope(ply, cmd, wep, wantFire)
+    scopeState.quickShot = false
     if not cvarOn("cl_nw_autoscope") then
-        scopeState.waitUntil = 0
+        resetScopeState(false)
         return false
     end
 
     wep = wep or ply:GetActiveWeapon()
+    if scopeState.wep ~= wep then
+        scopeState.wep = wep
+        resetScopeState(false)
+    end
+
     if not (IsValid(wep) and canWeaponScope(wep, cvarOn("cl_nw_autoscope_any"))) then
-        scopeState.waitUntil = 0
-        return false
-    end
-
-    local hasTarget = wantFire
-    if not hasTarget and cmd:KeyDown(IN_ATTACK) and cvarOn("cl_weapon_aimbot_toggle") then
-        local va = NW.realAng or cmd:GetViewAngles()
-        local tpos = get_aim_target(ply, get_cfg(ply), va:Forward())
-        hasTarget = (tpos ~= nil)
-    end
-
-    if not hasTarget then
-        scopeState.waitUntil = 0
-        return false
-    end
-
-    if isPlayerScoped(ply, wep) then
-        if wep.ArcCW or wep.ARC9 or wep.IsTFAWeapon then
-            cmd:AddKey(IN_ATTACK2)
-        end
+        resetScopeState(false)
         return false
     end
 
     local now = CurTime()
-    if wep.ArcCW or wep.ARC9 or wep.IsTFAWeapon then
+    local class = string.lower((wep.GetClass and wep:GetClass()) or "")
+    local cachedUntil = class ~= "" and nonZoomCache[class]
+    if cachedUntil and now < cachedUntil and not isPlayerScoped(ply, wep) then
+        resetScopeState(false)
+        return false
+    end
+
+    local reloading = isReloadingClient(wep) or (wep.Clip1 and wep:Clip1() == 0) or cmd:KeyDown(IN_RELOAD)
+    local npf = wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() or 0
+    local cdRem = npf - now
+    local manualAttack = (not wantFire) and cmd:KeyDown(IN_ATTACK)
+    local manualPending = (not reloading) and (scopeState.manualPendingUntil > now)
+    local hasTarget = (not reloading) and (wantFire or manualPending)
+
+    if not hasTarget and not reloading and cvarOn("cl_weapon_aimbot_toggle") then
+        if (manualAttack and cdRem <= 0.45) or (cvarOn("cl_weapon_autofire") and cdRem <= 0.45) then
+            local va = NW.realAng or cmd:GetViewAngles()
+            local cfg = get_cfg(ply)
+            local tpos, is_vis, tgt = get_aim_target(ply, cfg, va:Forward())
+            if manualAttack then
+                hasTarget = (tpos ~= nil and IsValid(tgt) and tgt:Health() > 0 and (is_vis or cfg.aim_thru_walls))
+            else
+                hasTarget = (tpos ~= nil and is_vis and IsValid(tgt) and tgt:Health() > 0)
+            end
+        end
+    end
+
+    if not hasTarget then
+        scopeState.waitUntil = 0
+        scopeState.manualPendingUntil = 0
+        scopeState.probeActive = false
+        if scopeState.unscopeRelease then
+            cmd:RemoveKey(IN_ATTACK2)
+            scopeState.unscopeRelease = false
+            return false
+        end
+        if scopeState.autoScoped then
+            local holdAds = isHoldAdsWeapon(wep)
+            local scopedNow = isPlayerScoped(ply, wep)
+            if holdAds or (scopeState.unscopeTries or 0) >= 4 or (not scopedNow and (now - (scopeState.zoomSentAt or 0)) >= 0.12) then
+                scopeState.autoScoped = false
+                scopeState.unscopeTries = 0
+                return false
+            end
+            if scopedNow then
+                local nsf = wep.GetNextSecondaryFire and wep:GetNextSecondaryFire() or 0
+                if not isReloadingClient(wep) and not cmd:KeyDown(IN_RELOAD) and now >= scopeState.nextPulse and now >= nsf then
+                    cmd:AddKey(IN_ATTACK2)
+                    scopeState.unscopeRelease = true
+                    scopeState.unscopeTries = (scopeState.unscopeTries or 0) + 1
+                    scopeState.nextPulse = now + 0.16
+                end
+            end
+        end
+        return false
+    end
+
+    scopeState.unscopeRelease = false
+    scopeState.unscopeTries = 0
+    scopeState.autoScoped = true
+
+    local holdAds = isHoldAdsWeapon(wep)
+    if isPlayerScoped(ply, wep) then
+        scopeState.waitUntil = 0
+        scopeState.probeFails = 0
+        scopeState.probeActive = false
+        if class ~= "" then nonZoomCache[class] = nil end
+        if holdAds then
+            cmd:AddKey(IN_ATTACK2)
+        end
+        if scopeState.manualPendingUntil > now then
+            scopeState.manualPendingUntil = 0
+            if not reloading and cdRem <= 0.02 then
+                cmd:AddKey(IN_ATTACK)
+                scopeState.quickShot = true
+            end
+        end
+        return false
+    end
+
+    if scopeState.probeActive and now >= scopeState.waitUntil and (now - (scopeState.zoomSentAt or 0)) >= 0.09 then
+        scopeState.probeActive = false
+        scopeState.probeFails = (scopeState.probeFails or 0) + 1
+        if scopeState.probeFails >= 2 then
+            if class ~= "" then nonZoomCache[class] = now + 30 end
+            scopeState.autoScoped = false
+            scopeState.waitUntil = 0
+            if scopeState.manualPendingUntil > now then
+                scopeState.manualPendingUntil = 0
+                if not reloading and cdRem <= 0.02 then
+                    cmd:AddKey(IN_ATTACK)
+                    scopeState.quickShot = true
+                end
+            end
+            return false
+        elseif holdAds then
+            scopeState.zoomSentAt = now
+            scopeState.probeActive = true
+        end
+    end
+
+    local nsf = wep.GetNextSecondaryFire and wep:GetNextSecondaryFire() or 0
+    if holdAds then
         cmd:AddKey(IN_ATTACK2)
         if scopeState.waitUntil == 0 then
-            scopeState.waitUntil = now + 0.08
+            scopeState.zoomSentAt = now
+            scopeState.waitUntil = now + 0.06
+            scopeState.probeActive = true
         end
-    elseif now >= scopeState.nextPulse then
+    elseif now >= scopeState.nextPulse and now >= nsf then
         cmd:AddKey(IN_ATTACK2)
+        scopeState.zoomSentAt = now
         scopeState.nextPulse = now + 0.22
-        scopeState.waitUntil = now + 0.07
+        scopeState.waitUntil = now + 0.045
+        scopeState.probeActive = true
     end
 
     if cvarOn("cl_nw_autoscope_wait") and now < scopeState.waitUntil then
+        if manualAttack and cdRem <= 0.05 then
+            scopeState.manualPendingUntil = now + 0.14
+        end
         cmd:RemoveKey(IN_ATTACK)
         return true
+    end
+    if scopeState.manualPendingUntil > now then
+        scopeState.manualPendingUntil = 0
+        if not reloading and cdRem <= 0.02 then
+            cmd:AddKey(IN_ATTACK)
+            scopeState.quickShot = true
+        end
     end
     return false
 end
 
 local function doAutoFire(ply, cmd)
     waitingForChance = false
+    dtAimHold = false
+    scopeState.quickShot = false
+    local now = CurTime()
+    local curWep = ply:GetActiveWeapon()
+
+    if curWep ~= dtClient.wep or not IsValid(curWep) or isReloadingClient(curWep) or (curWep.Clip1 and curWep:Clip1() == 0) or cmd:KeyDown(IN_RELOAD) or now > dtClient.until_t then
+        dtClient.state = 0
+        dtClient.wep = curWep
+    end
+
+    if dtClient.state == 1 then
+        cmd:RemoveKey(IN_ATTACK)
+        autofirePrev = false
+        dtAimHold = true
+        dtClient.state = 2
+        return false
+    end
+
+    local dtBonusTick = (dtClient.state == 2)
     local fire, wep, target = false, nil, nil
 
     if ply:Alive() and not vgui.CursorVisible() and not gui.IsGameUIVisible() and not ply:IsTyping() then
         if cvarOn("cl_weapon_autofire") then
-            fire, wep, target = autofireShouldFire(ply, cmd)
+            fire, wep, target = autofireShouldFire(ply, cmd, dtBonusTick)
         end
         if not fire and cvarOn("cl_weapon_triggerbot") then
-            fire, wep, target = triggerbotShouldFire(ply, cmd)
+            fire, wep, target = triggerbotShouldFire(ply, cmd, dtBonusTick)
         end
         if handleAutoScope(ply, cmd, wep, fire) then
             autofirePrev = false
@@ -130,11 +316,35 @@ local function doAutoFire(ply, cmd)
     end
 
     if not fire then
+        if dtBonusTick then
+            if dtClient.manual then
+                cmd:AddKey(IN_ATTACK)
+                dtAimHold = true
+            elseif cmd:KeyDown(IN_ATTACK) then
+                dtAimHold = true
+            end
+            dtClient.manual = false
+            dtClient.state = 0
+            dtClient.localReady = now + 0.55
+            return dtAimHold
+        end
+        if cmd:KeyDown(IN_ATTACK) and ply:Alive() then
+            local mw = weaponReady(ply, false)
+            local hasSecondRound = mw and ((not mw.Clip1) or mw:Clip1() < 0 or mw:Clip1() > 1 or cvarOn("cl_weapon_infinite_ammo"))
+            if mw and hasSecondRound and isDoubleTapReadyClient(ply) then
+                dtClient.state = 1
+                dtClient.manual = true
+                dtClient.wep = mw
+                dtClient.until_t = now + 0.22
+                dtAimHold = true
+            end
+        end
         autofirePrev = false
         return false
     end
 
-    if cvarInt("cl_nw_min_damage", 0) > 0 and NW.damageAllows then
+    local activeMinDmg = NW.activeMinDamage and NW.activeMinDamage() or cvarInt("cl_nw_min_damage", 0)
+    if activeMinDmg > 0 and NW.damageAllows then
         local cfg = get_cfg(ply)
         local angle = NW.realAng or cmd:GetViewAngles()
         local pos
@@ -144,12 +354,13 @@ local function doAutoFire(ply, cmd)
         local hit = util.TraceLine({start=ply:GetShootPos(),
             endpos=pos or (ply:GetShootPos() + angle:Forward() * 56756), filter=ply, mask=MASK_SHOT})
         if hit.Entity ~= target or not NW.damageAllows(ply, wep, target, hit) then
+            if dtBonusTick then dtClient.state = 0; dtClient.localReady = now + 0.55 end
             waitingForChance, autofirePrev = true, false
             return false
         end
     end
 
-    if cvarOn("cl_nw_hitchance") then
+    if cvarOn("cl_nw_hitchance") or cvarOn("cl_nw_hitchance_ovr_on") then
         local cfg = get_cfg(ply)
         local angle = NW.realAng or cmd:GetViewAngles()
         local redirected = false
@@ -165,10 +376,20 @@ local function doAutoFire(ply, cmd)
             angle = Angle(math.Clamp(angle.p - punch.p * strength, -89, 89), math.NormalizeAngle(angle.y - punch.y * strength), 0)
         end
         if not NW.hitChanceAllows(ply, wep, target, angle) then
+            if dtBonusTick then dtClient.state = 0; dtClient.localReady = now + 0.55 end
             waitingForChance = true
             autofirePrev = false
             return false
         end
+    end
+
+    if dtBonusTick then
+        cmd:AddKey(IN_ATTACK)
+        autofirePrev = true
+        dtAimHold = true
+        dtClient.state = 0
+        dtClient.localReady = now + 0.55
+        return true
     end
 
     if IsValid(wep) and isSemiAuto(wep) and autofirePrev then
@@ -176,6 +397,13 @@ local function doAutoFire(ply, cmd)
     else
         cmd:AddKey(IN_ATTACK)
         autofirePrev = true
+        local hasSecondRound = (not wep.Clip1) or wep:Clip1() < 0 or wep:Clip1() > 1 or cvarOn("cl_weapon_infinite_ammo")
+        if IsValid(wep) and hasSecondRound and isDoubleTapReadyClient(ply) then
+            dtClient.state = 1
+            dtClient.wep = wep
+            dtClient.until_t = now + 0.22
+            dtAimHold = true
+        end
     end
     return true
 end
@@ -270,13 +498,29 @@ function moveTools.Extra(ply, cmd)
     end
 end
 
-function moveTools.Apply(ply, cmd, auto_fired)
-    if not ply:Alive() or ply:InVehicle() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() >= 2 then return end
-    if not ply:IsOnGround() then return end
+local landStopState = { wasGround = true, ticksLeft = 0 }
 
-    if cvarOn("cl_nw_autostop") then
+function moveTools.Apply(ply, cmd, auto_fired)
+    if not ply:Alive() or ply:InVehicle() or ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() >= 2 then
+        landStopState.ticksLeft = 0
+        landStopState.wasGround = false
+        return
+    end
+    local onGround = ply:IsOnGround()
+    if not landStopState.wasGround and onGround then
+        landStopState.ticksLeft = 3
+    elseif not onGround then
+        landStopState.ticksLeft = 0
+    end
+    landStopState.wasGround = onGround
+    if not onGround then return end
+
+    local doLandStop = cvarOn("cl_nw_autostop_land") and landStopState.ticksLeft > 0
+    if doLandStop then landStopState.ticksLeft = landStopState.ticksLeft - 1 end
+
+    if cvarOn("cl_nw_autostop") or doLandStop then
         local stop = auto_fired
-        if not stop and cmd:KeyDown(IN_ATTACK) and cvarOn("cl_weapon_aimbot_toggle") then
+        if not stop and (doLandStop or cmd:KeyDown(IN_ATTACK)) and cvarOn("cl_weapon_aimbot_toggle") then
             local wep = weaponReady(ply, false)
             if wep then
                 local va = NW.realAng or cmd:GetViewAngles()
@@ -352,7 +596,8 @@ end
 local function silentAimAngle(ply, cmd, cfg, base)
     if not (cfg.aimbot_toggle and cfg.aimbot_mode == 0) then return nil end
     if not cmd:KeyDown(IN_ATTACK) then return nil end
-    if not weaponReady(ply, cfg.rapidfire, engine.TickInterval() * 2) then return nil end
+    local tickSlack = (engine and engine.TickInterval and engine.TickInterval() * 2) or 0.03
+    if not weaponReady(ply, cfg.rapidfire or dtAimHold, tickSlack) then return nil end
 
     local tpos, vis, tgt = get_aim_target(ply, cfg, base:Forward())
     if not (tpos and vis and IsValid(tgt)) then return nil end
@@ -416,7 +661,7 @@ local function weaponAssists(ply, cmd, auto_fired, knife_hit)
     local wep = ply:GetActiveWeapon()
     if not (ply:Alive() and IsValid(wep) and is_firearm(wep)) then return end
 
-    if cvarOn("cl_nw_autoclick") and not auto_fired and not knife_hit and cmd:KeyDown(IN_ATTACK) and isSemiAuto(wep) then
+    if cvarOn("cl_nw_autoclick") and not auto_fired and not scopeState.quickShot and not knife_hit and cmd:KeyDown(IN_ATTACK) and isSemiAuto(wep) then
         acFlip = not acFlip
         if acFlip then cmd:RemoveKey(IN_ATTACK) end
     end
@@ -437,16 +682,168 @@ local function throwableWeapon(wep)
         or class:find("molotov", 1, true) ~= nil or class:find("satchel", 1, true) ~= nil
 end
 
+function NW.calcFastLadder(viewAng, fm, sm, wallNormal)
+    if (fm or 0) <= 10 then return nil end
+    local n = wallNormal
+    if not n or (n.x * n.x + n.y * n.y) < 0.01 then
+        local fwd = Angle(0, viewAng.y or 0, 0):Forward()
+        n = Vector(-fwd.x, -fwd.y, 0)
+    end
+    local wallAng = (-Vector(n.x, n.y, 0)):Angle()
+    local up = (viewAng.p or 0) <= 15
+    local climbPitch = up and -89 or 89
+    local climbYaw = math.NormalizeAngle(wallAng.y - 45)
+    local sideMove = up and 10000 or -10000
+    return Angle(climbPitch, climbYaw, 0), 10000, sideMove
+end
+
+local function handleAutoGrenadeRelease(ply, cmd, throwing)
+    if not (throwing and cvarOn("cl_nw_autogrenade") and NW.simulateProjectileArc) then return end
+    if not (cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2)) then return end
+    if not (ply.Alive and ply:Alive()) then return end
+
+    local eyeAng = NW.realAng or cmd:GetViewAngles()
+    local fwd, right, up = eyeAng:Forward(), eyeAng:Right(), eyeAng:Up()
+    local startP = ply:GetShootPos() + fwd * 8 + right * 4 - up * 2
+    local lob = cmd:KeyDown(IN_ATTACK2) and not cmd:KeyDown(IN_ATTACK)
+    local med = cmd:KeyDown(IN_ATTACK) and cmd:KeyDown(IN_ATTACK2)
+    local spd = lob and 420 or (med and 680 or 1020)
+    local throwAng = Angle(eyeAng.p, eyeAng.y, eyeAng.r)
+    if throwAng.p < 0 then
+        throwAng.p = throwAng.p + (10 * (90 + throwAng.p) / 90)
+    else
+        throwAng.p = throwAng.p + (10 * (90 - throwAng.p) / 90)
+    end
+    local startV = throwAng:Forward() * spd + Vector(0, 0, lob and 40 or 95) + ply:GetVelocity() * 0.5
+    local _, _, endP = NW.simulateProjectileArc(startP, startV, 0.85, 0.45, 2.8, ply)
+    if not endP or endP:Distance(ply:GetPos()) <= 185 then return end
+
+    local cfg = get_cfg(ply)
+    local req = math.Clamp(cvarInt("cl_nw_autogrenade_dmg", 45), 10, 100)
+    local myTeam = ply:Team()
+    for _, ent in ipairs(getTargets()) do
+        if IsValid(ent) and ent ~= ply and ent:Health() > 0 and not ent:GetNoDraw() then
+            local isPly = ent:IsPlayer()
+            local ok = (isPly and cfg.target_players and ent:GetObserverMode() == OBS_MODE_NONE and (myTeam == TEAM_UNASSIGNED or ent:Team() ~= myTeam))
+                or ((not isPly) and cfg.target_npcs)
+            if ok then
+                local center = ent:WorldSpaceCenter()
+                local dist = endP:Distance(center)
+                if dist < 185 then
+                    local est = (1 - dist / 185) * 115
+                    if est >= req then
+                        local tr = util.TraceLine({ start = endP + Vector(0, 0, 8), endpos = center, filter = ply, mask = MASK_SOLID_BRUSHONLY or MASK_SHOT })
+                        if not tr.Hit or tr.Entity == ent then
+                            cmd:RemoveKey(IN_ATTACK)
+                            cmd:RemoveKey(IN_ATTACK2)
+                            return
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+local lua_aa_tick = 0
+local fsCache = { t = -10, yaw = nil, side = 0 }
+NW.freestandSide = 0
+
+function NW.calcFreestandYaw(ply, baseYaw)
+    if not (util and util.TraceLine and IsValid(ply)) then
+        NW.freestandSide = 0
+        return nil
+    end
+    local now = CurTime and CurTime() or 0
+    if math.abs(now - fsCache.t) < 0.05 then
+        NW.freestandSide = fsCache.side
+        return fsCache.yaw
+    end
+    fsCache.t = now
+
+    local eyePos = (ply.EyePos and ply:EyePos()) or (ply:GetPos() + Vector(0, 0, 64))
+    local refPos = nil
+    if NW.rageState and IsValid(NW.rageState.entity) and NW.rageState.entity ~= ply then
+        local re = NW.rageState.entity
+        if not re.Alive or re:Alive() then
+            refPos = (re.EyePos and re:EyePos()) or (re.WorldSpaceCenter and re:WorldSpaceCenter()) or re:GetPos()
+        end
+    end
+    if not refPos and NW.getTargets then
+        local bestScore = math.huge
+        local lookFwd = Angle(0, baseYaw, 0):Forward()
+        for _, ent in ipairs(NW.getTargets() or {}) do
+            if IsValid(ent) and ent ~= ply and (not ent.Alive or ent:Alive()) then
+                local ep = (ent.EyePos and ent:EyePos()) or (ent.WorldSpaceCenter and ent:WorldSpaceCenter()) or ent:GetPos()
+                local delta = ep - eyePos
+                local dist = delta:Length()
+                if dist > 20 and dist < 4500 then
+                    local dir = delta * (1 / dist)
+                    local dot = lookFwd:Dot(dir)
+                    local score = (1 - dot) * 1200 + dist * 0.25
+                    if score < bestScore then
+                        bestScore = score
+                        refPos = ep
+                    end
+                end
+            end
+        end
+    end
+
+    local threatYaw = baseYaw
+    local probeDist = 300
+    if refPos then
+        local dx, dy = refPos.x - eyePos.x, refPos.y - eyePos.y
+        local d2d = math.sqrt(dx * dx + dy * dy)
+        if d2d > 8 then
+            threatYaw = math.deg(math.atan2(dy, dx))
+            probeDist = math.Clamp(d2d, 90, 360)
+        end
+    end
+
+    local flat = Angle(0, threatYaw, 0)
+    local fwd = flat:Forward()
+    local right = flat:Right()
+    local probeOrigin = eyePos + fwd * probeDist
+    local leftHead = eyePos - right * 20
+    local rightHead = eyePos + right * 20
+    local mask = MASK_SHOT or MASK_SOLID or 0
+
+    local trL = util.TraceLine({ start = probeOrigin, endpos = leftHead, filter = ply, mask = mask })
+    local trR = util.TraceLine({ start = probeOrigin, endpos = rightHead, filter = ply, mask = mask })
+    local openL = (trL and trL.Fraction) or 1
+    local openR = (trR and trR.Fraction) or 1
+
+    if math.abs(openL - openR) < 0.12 then
+        fsCache.yaw, fsCache.side = nil, 0
+        NW.freestandSide = 0
+        return nil
+    end
+
+    if openL < openR then
+        fsCache.side = -1
+        fsCache.yaw = math.NormalizeAngle(threatYaw - 90)
+    else
+        fsCache.side = 1
+        fsCache.yaw = math.NormalizeAngle(threatYaw + 90)
+    end
+    NW.freestandSide = fsCache.side
+    return fsCache.yaw
+end
+
 hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
 
     local master = cvarOn("cl_weapon_master_active")
+    local lua_aa = NW.lua and NW.lua.hasEvent and NW.lua.hasEvent("antiaim") or false
+    local fs_on  = cvarOn("cl_nw_aa_freestand")
     local aa_on = master and ply:Alive() and not ply:InVehicle()
-        and (cvarOn("cl_nw_antiaim") or cvarOn("cl_nw_spinbot") or cvarInt("cl_nw_aa_pitch", 0) ~= 0 or cvarInt("cl_nw_aa_manual", 0) ~= 0)
+        and (cvarOn("cl_nw_antiaim") or cvarOn("cl_nw_spinbot") or fs_on or cvarInt("cl_nw_aa_pitch", 0) ~= 0 or cvarInt("cl_nw_aa_manual", 0) ~= 0 or lua_aa)
+    if not fs_on then NW.freestandSide = 0 end
 
     if aa_on or (master and NW.silentPrev) then
-        trackReal(cmd, cvarInt("cl_nw_aa_pitch", 0) ~= 0)
+        trackReal(cmd, cvarInt("cl_nw_aa_pitch", 0) ~= 0 or lua_aa)
     elseif NW.realAng then
         trackReal(cmd, false)
         NW.realAng, NW.lastAA = nil, nil
@@ -459,7 +856,7 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
     local auto_fired = doAutoFire(ply, cmd)
     local knifeAng = ply:Alive() and autoKnifeAngle(ply, cmd, cfg) or nil
 
-    moveTools.Apply(ply, cmd, auto_fired or waitingForChance or knifeAng ~= nil)
+    moveTools.Apply(ply, cmd, auto_fired or scopeState.quickShot or waitingForChance or knifeAng ~= nil)
     moveTools.Extra(ply, cmd)
     moveTools.Peek(ply, cmd)
 
@@ -502,6 +899,26 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
     local va = cmd:GetViewAngles()
     local base = NW.realAng or Angle(va.p, va.y, 0)
     local throwing = throwableWeapon(ply:GetActiveWeapon())
+    handleAutoGrenadeRelease(ply, cmd, throwing)
+
+    local ladderAng
+    if cvarOn("cl_nw_fastladder") and ply:Alive() and ply:GetMoveType() == MOVETYPE_LADDER
+        and not cmd:KeyDown(IN_ATTACK) and not cmd:KeyDown(IN_USE) and cmd:GetForwardMove() > 10 then
+        local flatFwd = Angle(0, base.y, 0):Forward()
+        local wtr = util.TraceLine({
+            start = ply:GetPos() + Vector(0, 0, 18),
+            endpos = ply:GetPos() + Vector(0, 0, 18) + flatFwd * 32,
+            filter = ply,
+            mask = MASK_PLAYERSOLID_BRUSHONLY or MASK_SHOT,
+        })
+        local lang, lfm, lsm = NW.calcFastLadder(base, cmd:GetForwardMove(), cmd:GetSideMove(), wtr.Hit and wtr.HitNormal or nil)
+        if lang then
+            ladderAng = lang
+            cmd:SetForwardMove(lfm)
+            cmd:SetSideMove(lsm)
+        end
+    end
+
     local silentAng = not throwing and (knifeAng or (ply:Alive() and silentAimAngle(ply, cmd, cfg, base) or nil)) or nil
     local rcsAng = not throwing and (not silentAng) and ply:Alive() and rcsAngle(ply, cmd, base) or nil
 
@@ -509,33 +926,44 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
     if aa_on and NW.realAng then
         local real = NW.realAng
 
-        local acting = throwing or cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2) or cmd:KeyDown(IN_USE)
+        local acting = throwing or dtAimHold or cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_ATTACK2) or cmd:KeyDown(IN_USE)
 
         local fake_yaw = real.y
         if not acting then
             local manual = NW.manualYawOffset(cvarInt("cl_nw_aa_manual", 0))
             if manual then
                 fake_yaw = real.y + manual
+                NW.freestandSide = 0
                 if cvarOn("cl_nw_antiaim") and cvarInt("cl_nw_aa_mode", 0) == 1 then
                     flip = not flip
                     local j = cvarFloat("cl_nw_aa_jitter", 30)
                     fake_yaw = fake_yaw + (flip and j or -j)
                 end
-            elseif cvarOn("cl_nw_spinbot") then
-                spin = (spin + cvarFloat("cl_nw_spin_speed", 720) * FrameTime()) % 360
-                fake_yaw = spin
-            elseif cvarOn("cl_nw_antiaim") then
-                flip = not flip
-                local mode = cvarInt("cl_nw_aa_mode", 0)
-                if mode == 0 then
-                    fake_yaw = real.y + 180
-                elseif mode == 1 then
-                    local j = cvarFloat("cl_nw_aa_jitter", 30)
-                    fake_yaw = real.y + 180 + (flip and j or -j)
-                elseif mode == 2 then
-                    fake_yaw = real.y + 90
-                else
-                    fake_yaw = math.Rand(-180, 180)
+            else
+                local fsYaw = fs_on and NW.calcFreestandYaw(ply, real.y) or nil
+                if fsYaw then
+                    fake_yaw = fsYaw
+                    if cvarOn("cl_nw_antiaim") and cvarInt("cl_nw_aa_mode", 0) == 1 then
+                        flip = not flip
+                        local j = cvarFloat("cl_nw_aa_jitter", 30)
+                        fake_yaw = fake_yaw + (flip and j or -j)
+                    end
+                elseif cvarOn("cl_nw_spinbot") then
+                    spin = (spin + cvarFloat("cl_nw_spin_speed", 720) * FrameTime()) % 360
+                    fake_yaw = spin
+                elseif cvarOn("cl_nw_antiaim") then
+                    flip = not flip
+                    local mode = cvarInt("cl_nw_aa_mode", 0)
+                    if mode == 0 then
+                        fake_yaw = real.y + 180
+                    elseif mode == 1 then
+                        local j = cvarFloat("cl_nw_aa_jitter", 30)
+                        fake_yaw = real.y + 180 + (flip and j or -j)
+                    elseif mode == 2 then
+                        fake_yaw = real.y + 90
+                    else
+                        fake_yaw = math.Rand(-180, 180)
+                    end
                 end
             end
         end
@@ -551,10 +979,31 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
             end
         end
 
+        if not acting and lua_aa then
+            lua_aa_tick = lua_aa_tick + 1
+            local vel = ply:GetVelocity()
+            local spd = vel:Length2D()
+            local ctx = {
+                yaw        = fake_yaw,
+                pitch      = fake_pitch,
+                real_yaw   = real.y,
+                real_pitch = real.p,
+                on_ground  = ply:OnGround(),
+                in_air     = not ply:OnGround(),
+                crouching  = ply:Crouching(),
+                moving     = spd > 15,
+                speed      = spd,
+                tick       = lua_aa_tick,
+            }
+            NW.lua.emit("antiaim", ctx)
+            fake_yaw   = math.NormalizeAngle(tonumber(ctx.yaw) or fake_yaw)
+            fake_pitch = math.Clamp(tonumber(ctx.pitch) or fake_pitch, -89, 89)
+        end
+
         out = Angle(fake_pitch, fake_yaw, 0)
     end
 
-    out = silentAng or rcsAng or out
+    out = silentAng or rcsAng or ladderAng or out
 
     if out then
         local real = NW.realAng
@@ -579,24 +1028,20 @@ end)
 
 surface.CreateFont("nw_speedo_font",     { font = "Tahoma", size = 28, weight = 800, antialias = true })
 surface.CreateFont("nw_speedo_sub_font", { font = "Tahoma", size = 14, weight = 700, antialias = true })
+surface.CreateFont("nw_float_vel_font",  { font = "Roboto", size = 32, weight = 800, antialias = true })
+surface.CreateFont("nw_float_vel_pre",   { font = "Roboto", size = 18, weight = 700, antialias = true })
+surface.CreateFont("nw_float_vel_sub",   { font = "Roboto", size = 13, weight = 600, antialias = true })
 
 local smoothSpeed, prevRawSpeed = 0, 0
 local kzState = { wasGround = true, pre = 0, preTime = 0, airTicks = 0, gainTicks = 0, sync = nil, lastGain = 0 }
+local floatVel = { samples = {}, lastSample = -10, colR = 242, colG = 246, colB = 252 }
+NW.floatVelState = floatVel
 
-function NW.drawCenterSpeedometer(ply, drawRow)
-    if not cvarOn("cl_bhop_speedometer") then return end
-
+local function updateSpeedTracker(ply)
     local vel = ply:GetVelocity()
     local raw = vel:Length2D()
-    local ft = FrameTime()
+    local ft = FrameTime and FrameTime() or 0.016
     smoothSpeed = Lerp(math.Clamp(ft * 16, 0, 1), smoothSpeed, raw)
-
-    if not cvarOn("cl_nw_speedo_kz") then
-        local frac = math.Clamp(smoothSpeed / 1500, 0, 1)
-        local col = Color(255, 255 - frac * 180, 255 - frac * 255)
-        drawRow(math.Round(smoothSpeed) .. " u/s", "nw_speedo_font", col, Color(0, 0, 0, 255), 40)
-        return
-    end
 
     local now = RealTime and RealTime() or CurTime()
     local ground = ply:IsOnGround()
@@ -605,12 +1050,14 @@ function NW.drawCenterSpeedometer(ply, drawRow)
     elseif delta < -0.35 then kzState.lastGain = -1
     elseif math.abs(delta) < 0.08 then kzState.lastGain = 0 end
 
+    local tookOff = false
     if kzState.wasGround and not ground and vel.z > 80 then
         kzState.pre = raw
         kzState.preTime = now
         kzState.airTicks = 0
         kzState.gainTicks = 0
         kzState.sync = nil
+        tookOff = true
     elseif not ground then
         kzState.airTicks = kzState.airTicks + 1
         if delta > 0.05 then kzState.gainTicks = kzState.gainTicks + 1 end
@@ -621,17 +1068,165 @@ function NW.drawCenterSpeedometer(ply, drawRow)
     kzState.wasGround = ground
     prevRawSpeed = raw
 
-    local spdCol
-    if raw < 5 then
-        spdCol = Color(210, 218, 228)
-    elseif kzState.lastGain > 0 then
-        spdCol = Color(88, 245, 132)
-    elseif kzState.lastGain < 0 then
-        spdCol = Color(255, 92, 92)
-    else
-        spdCol = Color(242, 246, 252)
+    if tookOff or (now - floatVel.lastSample) >= 0.022 then
+        floatVel.lastSample = now
+        local S = floatVel.samples
+        S[#S + 1] = { t = now, v = raw, gain = kzState.lastGain, takeoff = tookOff, ground = ground }
+        while #S > 96 do table.remove(S, 1) end
     end
 
+    local tr, tg, tb = 242, 246, 252
+    if raw >= 5 then
+        if kzState.lastGain > 0 then tr, tg, tb = 98, 250, 152
+        elseif kzState.lastGain < 0 then tr, tg, tb = 255, 102, 108 end
+    end
+    local blend = math.Clamp(ft * 12, 0, 1)
+    floatVel.colR = Lerp(blend, floatVel.colR, tr)
+    floatVel.colG = Lerp(blend, floatVel.colG, tg)
+    floatVel.colB = Lerp(blend, floatVel.colB, tb)
+
+    return raw, ground, now
+end
+
+function NW.drawFloatingVelocity(ply)
+    local raw, ground, now = updateSpeedTracker(ply)
+    local sw, sh = ScrW(), ScrH()
+    local cx = math.floor(sw * 0.5)
+    local baseY = math.floor(sh * (math.Clamp(cvarInt("cl_nw_speedo_y", 76), 55, 92) / 100))
+
+    local spdCol = Color(math.floor(floatVel.colR), math.floor(floatVel.colG), math.floor(floatVel.colB), 255)
+    local shadow = Color(0, 0, 0, 215)
+    local numTxt = tostring(math.Round(smoothSpeed))
+    local showPre = kzState.pre > 10 and (not ground or (now - kzState.preTime) < 2.2)
+
+    surface.SetFont("nw_float_vel_font")
+    local nwW, nwH = surface.GetTextSize(numTxt)
+    local preTxt = showPre and ("(" .. tostring(math.Round(kzState.pre)) .. ")") or nil
+    local preW = 0
+    if preTxt then
+        surface.SetFont("nw_float_vel_pre")
+        preW = surface.GetTextSize(preTxt) + 7
+    end
+
+    local totalTextW = nwW + preW
+    local tx = math.floor(cx - totalTextW * 0.5)
+    draw.SimpleText(numTxt, "nw_float_vel_font", tx + 1, baseY + 1, shadow, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+    draw.SimpleText(numTxt, "nw_float_vel_font", tx, baseY, spdCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+
+    if preTxt then
+        local preCol = kzState.pre >= 275 and Color(255, 216, 92)
+            or (kzState.pre >= 248 and Color(98, 250, 152) or Color(195, 210, 228))
+        local px = tx + nwW + 7
+        local py = baseY + nwH - 21
+        draw.SimpleText(preTxt, "nw_float_vel_pre", px + 1, py + 1, shadow, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        draw.SimpleText(preTxt, "nw_float_vel_pre", px, py, preCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+    end
+
+    local S = floatVel.samples
+    local gw, gh = 224, 38
+    local gx, gy = math.floor(cx - gw * 0.5), baseY + nwH + 4
+    if #S >= 2 then
+        local peak = 320
+        for i = 1, #S do
+            if S[i].v > peak then peak = S[i].v end
+        end
+        local vmax = math.max(320, peak * 1.12)
+        local ac = (NW.skin and NW.skin.accent) or Color(59, 158, 255)
+        local n = #S
+        local prevX, prevY
+
+        for seg = 0, 15 do
+            local u0, u1 = seg / 16, (seg + 1) / 16
+            local fade = math.sin(((u0 + u1) * 0.5) * math.pi)
+            surface.SetDrawColor(200, 215, 235, math.floor(26 * fade))
+            surface.DrawLine(gx + gw * u0, gy + gh, gx + gw * u1, gy + gh)
+        end
+
+        for i = 1, n do
+            local u = (i - 1) / math.max(1, n - 1)
+            local edgeFade = math.sin(u * math.pi) ^ 0.72
+            local sx = gx + u * gw
+            local sy = gy + gh - math.Clamp(S[i].v / vmax, 0, 1) * gh
+
+            if prevX then
+                local lr, lg, lb = ac.r, ac.g, ac.b
+                if not S[i].ground then
+                    if S[i].gain > 0 then lr, lg, lb = 98, 250, 152
+                    elseif S[i].gain < 0 then lr, lg, lb = 255, 102, 108 end
+                end
+                local aLine = math.floor(235 * edgeFade)
+                local aGlow = math.floor(68 * edgeFade)
+
+                if i % 2 == 0 then
+                    surface.SetDrawColor(lr, lg, lb, math.floor(20 * edgeFade))
+                    surface.DrawLine(sx, sy, sx, gy + gh)
+                end
+
+                surface.SetDrawColor(0, 0, 0, math.floor(150 * edgeFade))
+                surface.DrawLine(prevX, prevY + 2, sx, sy + 2)
+                surface.SetDrawColor(lr, lg, lb, aGlow)
+                surface.DrawLine(prevX, prevY - 1, sx, sy - 1)
+                surface.DrawLine(prevX, prevY + 1, sx, sy + 1)
+                surface.SetDrawColor(lr, lg, lb, aLine)
+                surface.DrawLine(prevX, prevY, sx, sy)
+            end
+
+            if S[i].takeoff and edgeFade > 0.12 then
+                local ta = math.floor(245 * edgeFade)
+                draw.RoundedBox(2, math.floor(sx - 2), math.floor(sy - 2), 4, 4, Color(255, 255, 255, ta))
+            end
+
+            prevX, prevY = sx, sy
+        end
+    end
+
+    local subY = gy + gh + 5
+    local keys = {
+        { "W", KEY_W }, { "A", KEY_A }, { "S", KEY_S }, { "D", KEY_D },
+    }
+    local kx = cx - 34
+    if input and input.IsKeyDown then
+        for _, kp in ipairs(keys) do
+            local down = kp[2] and input.IsKeyDown(kp[2]) or false
+            local kc = down and Color(245, 250, 255, 235) or Color(150, 165, 185, 68)
+            if down then
+                draw.SimpleText(kp[1], "nw_float_vel_sub", kx + 1, subY + 1, Color(0, 0, 0, 190), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+            end
+            draw.SimpleText(kp[1], "nw_float_vel_sub", kx, subY, kc, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+            kx = kx + 22
+        end
+    end
+    if showPre and kzState.sync then
+        local syncTxt = "SYNC " .. tostring(kzState.sync) .. "%"
+        local syncCol = kzState.sync >= 85 and Color(98, 250, 152, 225)
+            or (kzState.sync >= 65 and Color(255, 216, 92, 220) or Color(255, 102, 108, 220))
+        draw.SimpleText(syncTxt, "nw_float_vel_sub", cx + 1, subY + 17, Color(0, 0, 0, 185), TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+        draw.SimpleText(syncTxt, "nw_float_vel_sub", cx, subY + 16, syncCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+    end
+end
+
+hook.Add("HUDPaint", "nw_floating_velocity_hud", function()
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") or not cvarOn("cl_bhop_speedometer") then return end
+    if cvarInt("cl_nw_speedo_style", 2) ~= 2 then return end
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not ply:Alive() then return end
+    NW.drawFloatingVelocity(ply)
+end)
+
+function NW.drawCenterSpeedometer(ply, drawRow)
+    if not cvarOn("cl_bhop_speedometer") then return end
+    local style = cvarInt("cl_nw_speedo_style", 2)
+    if style == 2 then return end
+
+    local raw, ground, now = updateSpeedTracker(ply)
+    if style == 0 and not cvarOn("cl_nw_speedo_kz") then
+        local frac = math.Clamp(smoothSpeed / 1500, 0, 1)
+        local col = Color(255, 255 - frac * 180, 255 - frac * 255)
+        drawRow(math.Round(smoothSpeed) .. " u/s", "nw_speedo_font", col, Color(0, 0, 0, 255), 40)
+        return
+    end
+
+    local spdCol = Color(math.floor(floatVel.colR), math.floor(floatVel.colG), math.floor(floatVel.colB))
     local mainTxt = tostring(math.Round(smoothSpeed))
     local showPre = kzState.pre > 10 and (not ground or now - kzState.preTime < 2.5)
     if showPre then

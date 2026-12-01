@@ -19,11 +19,57 @@ cvars.AddChangeCallback("cl_nw_aspect_preset", function(_, _, new)
 end, "nw_aspect_preset_cb")
 
 local function customFov(fov)
+    local ply = LocalPlayer()
+    local scoped = NW.isPlayerScoped and IsValid(ply) and NW.isPlayerScoped(ply) or false
+    if scoped then
+        if cvarOn("cl_nw_scope_instant") and ply.GetFOV then
+            local targetFov = ply:GetFOV()
+            if targetFov and targetFov > 5 and targetFov < fov then
+                fov = targetFov
+            end
+        end
+        local scale = math.Clamp(cvarFloat("cl_nw_scope_fov_scale", 100), 40, 150) / 100
+        if math.abs(scale - 1) > 0.01 then
+            fov = math.Clamp(fov * scale, 8, 155)
+        end
+        return fov
+    end
     if not cvarOn("cl_nw_customfov") then return fov end
     local c = GetConVar("fov_desired")
     local base = c and c:GetFloat() or 90
     if base < 1 then base = 90 end
     return math.Clamp(cvarFloat("cl_nw_fov_value", 100) * (fov / base), 10, 170)
+end
+
+local function applyScopeViewModel()
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+    local wep = ply:GetActiveWeapon()
+    if not IsValid(wep) then return end
+    local want = cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_scope_show_vm")
+    if want then
+        if wep.nwOrigDrawVM == nil and wep.DrawViewModel ~= nil then wep.nwOrigDrawVM = wep.DrawViewModel end
+        if wep.DrawViewModel == false then wep.DrawViewModel = true end
+        if istable(wep.Secondary) and wep.Secondary.ScopeHideVM ~= nil then
+            if wep.nwOrigScopeHideVM == nil then wep.nwOrigScopeHideVM = wep.Secondary.ScopeHideVM end
+            wep.Secondary.ScopeHideVM = false
+        end
+        wep.nwScopeVmModified = true
+    elseif wep.nwScopeVmModified then
+        if wep.nwOrigDrawVM ~= nil then wep.DrawViewModel = wep.nwOrigDrawVM end
+        if istable(wep.Secondary) and wep.nwOrigScopeHideVM ~= nil then
+            wep.Secondary.ScopeHideVM = wep.nwOrigScopeHideVM
+        end
+        wep.nwScopeVmModified = nil
+    end
+end
+
+if util and util.ScreenShake and not NW.origScreenShake then
+    NW.origScreenShake = util.ScreenShake
+    function util.ScreenShake(pos, amp, freq, dur, rad, ...)
+        if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vis_noshake") then return end
+        return NW.origScreenShake(pos, amp, freq, dur, rad, ...)
+    end
 end
 
 local function applyVMFov()
@@ -41,8 +87,8 @@ local function applyVMFov()
         wep.vmfovOn = nil
     end
 end
-hook.Add("Think",             "nw_vmfov_think", applyVMFov)
-hook.Add("PreDrawViewModel",  "nw_vmfov_pre",   applyVMFov)
+hook.Add("Think",             "nw_vmfov_think", function() applyVMFov(); applyScopeViewModel() end)
+hook.Add("PreDrawViewModel",  "nw_vmfov_pre",   function() applyVMFov(); applyScopeViewModel() end)
 
 local vmSwayState = { lastP = nil, lastY = nil, dx = 0, dy = 0, roll = 0, bob = 0 }
 
@@ -119,16 +165,27 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
     local aaOn = NW.realAng ~= nil
     if aaOn then pos, ang = NW.vmAAFix(pos, ang, old_pos, old_ang) end
 
+    local noVmRec = cvarOn("cl_nw_vis_novmrecoil")
     local posOn  = cvarOn("cl_nw_vmpos")
     local swayOn = cvarOn("cl_nw_vmsway")
     local rollv  = cvarFloat("cl_nw_vm_roll", 0)
-    if not posOn and not swayOn and rollv == 0 then
+    if not posOn and not swayOn and not noVmRec and rollv == 0 then
         if not aaOn then return end
         return pos, ang
     end
 
     local newPos = Vector(pos.x, pos.y, pos.z)
     local newAng = Angle(ang.p, ang.y, ang.r)
+
+    if noVmRec then
+        local ply = LocalPlayer()
+        if IsValid(ply) and ply.GetViewPunchAngles then
+            local punch = ply:GetViewPunchAngles()
+            newAng.p = math.Clamp(newAng.p - punch.p, -89, 89)
+            newAng.y = math.NormalizeAngle(newAng.y - punch.y)
+            newAng.r = math.NormalizeAngle(newAng.r - punch.r * 0.5)
+        end
+    end
 
     if posOn then
         local x, y, z = cvarFloat("cl_nw_vm_x", 0), cvarFloat("cl_nw_vm_y", 0), cvarFloat("cl_nw_vm_z", 0)
@@ -208,7 +265,7 @@ local function buildCustomView(ply, pos, angles, fov)
         aa_view = true
     end
 
-    local norecoil = cvarOn("cl_weapon_norecoil")
+    local norecoil = cvarOn("cl_weapon_norecoil") or cvarOn("cl_nw_vis_nopunch")
     if aa_view then
         if not norecoil then
             local punch = ply:GetViewPunchAngles()

@@ -36,6 +36,7 @@ end
 if cvars and cvars.AddChangeCallback then
     cvars.AddChangeCallback("cl_nw_panic", function(_, _, new)
         if tonumber(new) == 1 then
+            if IsValid(NW.ActiveBindPopup) then NW.ActiveBindPopup:Remove() NW.ActiveBindPopup = nil end
             if IsValid(NW.EspPreviewFrame) then NW.EspPreviewFrame:Remove() NW.EspPreviewFrame = nil end
             if IsValid(NW.MainFrame) then NW.MainFrame:Close() NW.MainFrame = nil end
             if NW.closeChangelog then NW.closeChangelog() end
@@ -53,7 +54,7 @@ local function releaseHold(b)
     local c = GetConVar(b.cvar)
     if c and c:GetString() == state.applied then
         local top = state.binds[#state.binds]
-        state.applied = top and tostring(top.val or 1) or state.baseline
+        state.applied = top and tostring((top.value ~= nil) and top.value or (top.val or 1)) or state.baseline
         c:SetString(state.applied)
     end
     if #state.binds == 0 then heldCvars[b.cvar] = nil end
@@ -71,13 +72,227 @@ local function beginHold(b)
     end
     state.binds[#state.binds + 1] = b
     b.held = true
-    state.applied = tostring(b.val or 1)
+    state.applied = tostring((b.value ~= nil) and b.value or (b.val or 1))
     c:SetString(state.applied)
 end
 
+local CUSTOM_BINDS_FILE = "nw_custom_binds.json"
+NW.customBinds = NW.customBinds or {}
+local nextBindId = 1
+
+local function nextCustomId()
+    local id = nextBindId
+    nextBindId = nextBindId + 1
+    return id
+end
+
+local function saveCustomBinds()
+    if not (file and file.Write and util and util.TableToJSON) then return end
+    local out = {}
+    for _, b in ipairs(NW.customBinds) do
+        if (b.key or 0) > 0 then
+            out[#out + 1] = {
+                cvar = b.cvar,
+                label = b.label,
+                kind = b.kind,
+                key = b.key,
+                mode = b.mode or 0,
+                value = b.value,
+                show = b.show ~= false,
+            }
+        end
+    end
+    local ok, raw = pcall(util.TableToJSON, out)
+    if ok and type(raw) == "string" then file.Write(CUSTOM_BINDS_FILE, raw) end
+end
+
+local function loadCustomBinds()
+    NW.customBinds = {}
+    if not (file and file.Exists and file.Read and util and util.JSONToTable) then return end
+    if not file.Exists(CUSTOM_BINDS_FILE, "DATA") then return end
+    local ok, tbl = pcall(util.JSONToTable, file.Read(CUSTOM_BINDS_FILE, "DATA") or "")
+    if not ok or type(tbl) ~= "table" then return end
+    for _, item in ipairs(tbl) do
+        if type(item) == "table" and type(item.cvar) == "string" and item.cvar ~= "" then
+            NW.customBinds[#NW.customBinds + 1] = {
+                id = nextCustomId(),
+                cvar = item.cvar,
+                label = tostring(item.label or item.cvar),
+                kind = tostring(item.kind or "toggle"),
+                key = math.floor(tonumber(item.key) or 0),
+                mode = (tonumber(item.mode) == 1) and 1 or 0,
+                value = item.value ~= nil and item.value or 1,
+                show = item.show ~= false,
+                active = false,
+                held = false,
+                was = false,
+            }
+        end
+    end
+end
+
+function NW.getCustomBindsFor(cvar)
+    local out = {}
+    for _, b in ipairs(NW.customBinds) do
+        if b.cvar == cvar then out[#out + 1] = b end
+    end
+    return out
+end
+
+function NW.hasCustomBind(cvar)
+    for _, b in ipairs(NW.customBinds) do
+        if b.cvar == cvar and (b.key or 0) > 0 then return true end
+    end
+    return false
+end
+
+function NW.addCustomBind(spec)
+    if type(spec) ~= "table" or type(spec.cvar) ~= "string" or spec.cvar == "" then return nil end
+    local c = GetConVar(spec.cvar)
+    local kind = spec.kind or "toggle"
+    local defVal = spec.value
+    if defVal == nil then
+        if kind == "toggle" then
+            defVal = 1
+        elseif kind == "slider" then
+            defVal = c and tonumber(c:GetString()) or (spec.min or 0)
+        else
+            defVal = c and c:GetInt() or (spec.valueOffset or 0)
+        end
+    end
+    local entry = {
+        id = nextCustomId(),
+        cvar = spec.cvar,
+        label = tostring(spec.label or spec.cvar),
+        kind = kind,
+        key = math.floor(tonumber(spec.key) or 0),
+        mode = (tonumber(spec.mode) == 1) and 1 or 0,
+        value = defVal,
+        show = spec.show ~= false,
+        active = false,
+        held = false,
+        was = false,
+    }
+    NW.customBinds[#NW.customBinds + 1] = entry
+    saveCustomBinds()
+    return entry
+end
+
+function NW.updateCustomBind(id, patch)
+    if type(patch) ~= "table" then return false end
+    for _, b in ipairs(NW.customBinds) do
+        if b.id == id then
+            if patch.key ~= nil then b.key = math.floor(tonumber(patch.key) or 0) end
+            if patch.mode ~= nil then b.mode = (tonumber(patch.mode) == 1) and 1 or 0 end
+            if patch.show ~= nil then b.show = (patch.show == true) end
+            if patch.value ~= nil then
+                b.value = patch.value
+                if b.active and b.held then
+                    local state = heldCvars[b.cvar]
+                    local c = GetConVar(b.cvar)
+                    if state and c and c:GetString() == state.applied and state.binds[#state.binds] == b then
+                        state.applied = tostring(b.value)
+                        c:SetString(state.applied)
+                    end
+                end
+            end
+            saveCustomBinds()
+            return true
+        end
+    end
+    return false
+end
+
+function NW.removeCustomBind(id)
+    for i = #NW.customBinds, 1, -1 do
+        local b = NW.customBinds[i]
+        if b.id == id then
+            if b.held then releaseHold(b) end
+            b.active = false
+            table.remove(NW.customBinds, i)
+            saveCustomBinds()
+            return true
+        end
+    end
+    return false
+end
+
+function NW.pruneEmptyCustomBinds(cvar)
+    local removed = false
+    for i = #NW.customBinds, 1, -1 do
+        local b = NW.customBinds[i]
+        if (not cvar or b.cvar == cvar) and (b.key or 0) <= 0 then
+            if b.held then releaseHold(b) end
+            b.active = false
+            table.remove(NW.customBinds, i)
+            removed = true
+        end
+    end
+    if removed then saveCustomBinds() end
+end
+
+function NW.clearCustomBinds()
+    for _, b in ipairs(NW.customBinds) do
+        if b.held then releaseHold(b) end
+        b.active = false
+    end
+    NW.customBinds = {}
+    saveCustomBinds()
+end
+
+function NW.exportCustomBinds()
+    local parts = {}
+    for _, b in ipairs(NW.customBinds) do
+        if (b.key or 0) > 0 then
+            local cv = string.gsub(tostring(b.cvar), "[|;]", "")
+            local kd = string.gsub(tostring(b.kind or "toggle"), "[|;]", "")
+            local vl = string.gsub(tostring(b.value ~= nil and b.value or 1), "[|;]", "")
+            parts[#parts + 1] = string.format("%s|%s|%d|%d|%s|%d",
+                cv, kd, math.floor(b.key or 0), b.mode == 1 and 1 or 0, vl, b.show == false and 0 or 1)
+        end
+    end
+    return table.concat(parts, ";")
+end
+
+function NW.importCustomBinds(serialized)
+    NW.clearCustomBinds()
+    if type(serialized) ~= "string" or serialized == "" then return end
+    for token in string.gmatch(serialized, "[^;]+") do
+        local cv, kd, ky, md, vl, sh = string.match(token, "^([^|]+)|([^|]+)|(-?%d+)|(%d+)|([^|]+)|(%d+)$")
+        if cv and ky then
+            local spec = NW.favoriteSpecs and NW.favoriteSpecs[cv]
+            local numVal = tonumber(vl)
+            NW.customBinds[#NW.customBinds + 1] = {
+                id = nextCustomId(),
+                cvar = cv,
+                label = (spec and spec.label) or cv,
+                kind = (spec and spec.kind) or kd,
+                key = math.max(0, tonumber(ky) or 0),
+                mode = (tonumber(md) == 1) and 1 or 0,
+                value = numVal ~= nil and numVal or vl,
+                show = tonumber(sh) ~= 0,
+                active = false,
+                held = false,
+                was = false,
+            }
+        end
+    end
+    saveCustomBinds()
+end
+
+loadCustomBinds()
+
 NW.releaseHeldBinds = function()
     for _, state in pairs(heldCvars) do
-        while #state.binds > 0 do releaseHold(state.binds[#state.binds]) end
+        while #state.binds > 0 do
+            local top = state.binds[#state.binds]
+            releaseHold(top)
+            if top.active ~= nil then top.active = false end
+        end
+    end
+    for _, b in ipairs(NW.customBinds) do
+        b.active = false
+        b.held = false
     end
 end
 
@@ -85,6 +300,40 @@ NW.bindConfigValue = function(name)
     local state, c = heldCvars[name], GetConVar(name)
     if state and c and c:GetString() == state.applied then return state.baseline end
     return c and c:GetString()
+end
+
+local function stepCustomBind(b, blocked)
+    local key  = math.floor(tonumber(b.key) or 0)
+    local mode = (tonumber(b.mode) == 1) and 1 or 0
+    local down = key > 0 and input.IsButtonDown(key)
+    if key ~= b.lastkey or mode ~= b.lastmode then
+        releaseHold(b)
+        b.active = false
+        b.lastkey, b.lastmode = key, mode
+    elseif mode == 1 then
+        if b.held and (not down or blocked) then
+            releaseHold(b)
+            b.active = false
+        elseif down and not b.was and not blocked then
+            beginHold(b)
+            b.active = true
+        end
+    else
+        if down and not b.was and not blocked then
+            if b.active then
+                releaseHold(b)
+                b.active = false
+            else
+                beginHold(b)
+                b.active = true
+            end
+            if cvarOn("cl_nw_bind_notify") and not (NW.isPanic and NW.isPanic()) then
+                local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[b.cvar] and NW.favoriteSpecs[b.cvar].label) or b.label or b.cvar
+                notification.AddLegacy(NW.L(lbl) .. ": " .. NW.L(b.active and "ON" or "OFF"), NOTIFY_GENERIC, 1.5)
+            end
+        end
+    end
+    b.was = down
 end
 
 hook.Add("Think", "nw_binds_think", function()
@@ -103,6 +352,9 @@ hook.Add("Think", "nw_binds_think", function()
         end
         b.was = down
     end
+    for _, cb in ipairs(NW.customBinds) do
+        stepCustomBind(cb, blocked)
+    end
 end)
 
 hook.Add("ShutDown", "nw_binds_release", NW.releaseHeldBinds)
@@ -111,6 +363,9 @@ hook.Add("PlayerBindPress", "nw_binds_swallow", function(ply, bind, pressed, cod
     if not code or code <= 0 or NW.skin.listening or bindsBlocked() then return end
     for _, b in ipairs(keybinds) do
         if cvarInt(b.bind, 0) == code then return true end
+    end
+    for _, cb in ipairs(NW.customBinds) do
+        if (cb.key or 0) == code then return true end
     end
 end)
 
@@ -133,6 +388,24 @@ local function bindListSave()
     bindList.cx, bindList.cy = x, y
 end
 
+local function customBindTag(b)
+    local kname = "[" .. string.upper(input.GetKeyName(b.key) or "?") .. "] "
+    if b.kind == "toggle" then
+        local modeTxt = (tonumber(b.mode) == 1) and "HOLD" or "TOGGLE"
+        local valOn = tonumber(b.value) ~= 0
+        return kname .. NW.L(modeTxt) .. " " .. NW.L(valOn and "ON" or "OFF")
+    elseif b.kind == "combo" then
+        local spec = NW.favoriteSpecs and NW.favoriteSpecs[b.cvar]
+        local optTxt
+        if spec and spec.options then
+            local idx = math.Clamp((tonumber(b.value) or 0) - (spec.valueOffset or 0), 0, #spec.options - 1) + 1
+            optTxt = spec.options[idx] and NW.L(spec.options[idx])
+        end
+        return kname .. (optTxt or tostring(b.value))
+    end
+    return kname .. tostring(b.value)
+end
+
 hook.Add("HUDPaint", "nw_bindlist", function()
     if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_nw_bindlist") then
         bindList.drag = nil
@@ -153,8 +426,21 @@ hook.Add("HUDPaint", "nw_bindlist", function()
             local want = (key > 0 and (on or show_all)) and 1 or 0
             b.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), b.bl_a or 0, want)
             if b.bl_a > 0.02 then
-                rows[#rows + 1] = { b = b, key = key, on = on, a = b.bl_a, tag = keyTag(key, b, on) }
+                rows[#rows + 1] = { label = b.label, on = on, a = b.bl_a, tag = keyTag(key, b, on) }
                 body_h = body_h + ROW_H * b.bl_a
+            end
+        end
+    end
+    for _, cb in ipairs(NW.customBinds) do
+        if cb.show ~= false then
+            local key = math.floor(tonumber(cb.key) or 0)
+            local on  = cb.active == true
+            local want = (key > 0 and (on or show_all)) and 1 or 0
+            cb.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), cb.bl_a or 0, want)
+            if cb.bl_a > 0.02 then
+                local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[cb.cvar] and NW.favoriteSpecs[cb.cvar].label) or cb.label or cb.cvar
+                rows[#rows + 1] = { label = lbl, on = on, a = cb.bl_a, tag = customBindTag(cb) }
+                body_h = body_h + ROW_H * cb.bl_a
             end
         end
     end
@@ -172,7 +458,7 @@ hook.Add("HUDPaint", "nw_bindlist", function()
     surface.SetFont("nw_wmark_font")
     local target_w = 150
     for _, r in ipairs(rows) do
-        local lw = surface.GetTextSize(r.b.label)
+        local lw = surface.GetTextSize(NW.L(r.label))
         local kw = surface.GetTextSize(r.tag)
         target_w = math.max(target_w, 12 + 14 + lw + 16 + kw + 12)
     end
@@ -230,7 +516,7 @@ hook.Add("HUDPaint", "nw_bindlist", function()
         local dot = r.on and NW.skin.on or NW.skin.off
         local tc  = r.on and NW.skin.accent or NW.skin.dim
         draw.RoundedBox(4, x + 12, cy - 4, 8, 8, Color(dot.r, dot.g, dot.b, ca))
-        draw.SimpleText(r.b.label, "nw_wmark_font", x + 26, cy, Color(NW.skin.text.r, NW.skin.text.g, NW.skin.text.b, ca), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(r.label, "nw_wmark_font", x + 26, cy, Color(NW.skin.text.r, NW.skin.text.g, NW.skin.text.b, ca), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.SimpleText(r.tag, "nw_wmark_font", x + w - 12, cy, Color(tc.r, tc.g, tc.b, ca), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
         ry = ry + ROW_H * r.a
     end

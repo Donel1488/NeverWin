@@ -77,9 +77,10 @@ function NW.scanRage(ply, cfg, forward, bonePosition)
     local maxDistance = math.Clamp(int("cl_nw_rage_distance", 0), 0, 20000)
     local cap = math.Clamp(int("cl_nw_rage_candidates", 8), 1, 24)
     local lock = on("cl_nw_rage_lock")
+    local minDmg = NW.activeMinDamage and NW.activeMinDamage() or int("cl_nw_min_damage", 0)
     local key = table.concat({quality,scale,body,limit,cap,maxDistance,tostring(lock),cfg.fov or 0,
         cfg.aimbot_hitbox or 0,cfg.aimbot_priority or 0,cfg.aimbot_prefer or 0,
-        tostring(cfg.target_players),tostring(cfg.target_npcs),tostring(on("cl_nw_aim_predict")),int("cl_nw_min_damage",0)}, ":")
+        tostring(cfg.target_players),tostring(cfg.target_npcs),tostring(on("cl_nw_aim_predict")),minDmg}, ":")
     if memo and memo.tick == tick and memo.ply == ply and memo.weapon == weapon and memo.key == key
         and memo.from == from and memo.forward == forward then
         if not memo.ent or eligible(ply, memo.ent, cfg) then return memo.pos, memo.ent ~= nil, memo.ent end

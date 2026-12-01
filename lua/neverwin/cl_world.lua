@@ -563,8 +563,8 @@ local function drawImpactRing(bl, age, baseSize, col, densityScale)
     end
 end
 
-hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(depth, sky)
-    if depth or sky or #NW.tracerQueue == 0 then return end
+hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(depth, sky, sky3d)
+    if depth or sky3d or #NW.tracerQueue == 0 then return end
     if not cvarOn("cl_weapon_master_active") or not cvarOn("cl_nw_bullet_tracers") then
         NW.tracerQueue = {}
         return
@@ -667,3 +667,117 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
         end
     end
 end)
+
+do
+    local smokeMats = {}
+    local smokePaths = {
+        "particle/vistasmokev1/vistasmokev1",
+        "particle/vistasmokev1/vistasmokev1_smokegrenade",
+        "particle/vistasmokev1/vistasmokev1_emods",
+        "particle/vistasmokev1/vistasmokev1_emods_impactdust",
+        "particle/particle_smokegrenade",
+        "particle/particle_smokegrenade1",
+        "effects/fas_smoke_beam",
+    }
+    local smokeReduced = false
+    local postprocDisabled = false
+    local lastDecalClear = 0
+
+    local function syncSmokeMaterials(active)
+        if active == smokeReduced then return end
+        smokeReduced = active
+        for _, path in ipairs(smokePaths) do
+            local m = smokeMats[path]
+            if m == nil and Material then
+                m = Material(path)
+                smokeMats[path] = m or false
+            end
+            if m and m ~= false and m.SetFloat and (not m.IsError or not m:IsError()) then
+                m:SetFloat("$alpha", active and 0.12 or 1.0)
+            end
+        end
+    end
+
+    local function syncPostProc(active)
+        if active == postprocDisabled then return end
+        postprocDisabled = active
+        if RunConsoleCommand then
+            RunConsoleCommand("mat_postprocess_enable", active and "0" or "1")
+        end
+    end
+
+    hook.Add("Think", "nw_world_removals_think", function()
+        local master = cvarOn("cl_weapon_master_active")
+        syncSmokeMaterials(master and cvarOn("cl_nw_rem_smoke"))
+        syncPostProc(master and cvarOn("cl_nw_rem_postproc"))
+
+        if not master then return end
+        local ply = LocalPlayer()
+        if IsValid(ply) and cvarOn("cl_nw_rem_flash") then
+            if ply.SetDSP then ply:SetDSP(0, false) end
+            if ply.FlashDuration and ply.FlashDuration > 0 then ply.FlashDuration = 0 end
+            if ply.m_flFlashMaxAlpha and ply.m_flFlashMaxAlpha > 0 then ply.m_flFlashMaxAlpha = 0 end
+            if ply.SetNWFloat and ply:GetNWFloat("FlashDuration", 0) > 0 then ply:SetNWFloat("FlashDuration", 0) end
+        end
+
+        if cvarOn("cl_nw_rem_decals") then
+            local now = CurTime()
+            if now - lastDecalClear >= 1.5 then
+                lastDecalClear = now
+                if RunConsoleCommand then RunConsoleCommand("r_cleardecals") end
+            end
+        end
+    end)
+
+    hook.Add("HUDShouldDraw", "nw_removals_hud", function(name)
+        if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_rem_flash") and name == "CHudDamageIndicator" then
+            return false
+        end
+    end)
+
+    local function applyRagdollPhysics(ent)
+        if not IsValid(ent) then return end
+        if not (cvarOn("cl_weapon_master_active") and (NW.csMode and NW.csMode() or true)) then return end
+        local mode = cvarInt("cl_nw_ragdoll_phys", 0)
+        if mode == 0 then return end
+
+        local cls = ent.GetClass and ent:GetClass() or ""
+        if cls ~= "class C_ClientRagdoll" and cls ~= "prop_ragdoll" then return end
+
+        local lp = LocalPlayer()
+        local forceScale = math.Clamp(cvarInt("cl_nw_ragdoll_force", 250), 50, 800) / 100
+        local dir = Vector(0, 0, 1)
+        if IsValid(lp) then
+            local d = ent:GetPos() - lp:GetPos()
+            d.z = 0
+            if d:LengthSqr() > 4 then
+                dir = d:GetNormalized() + Vector(0, 0, 0.48)
+                dir = dir:GetNormalized()
+            end
+        end
+
+        local count = ent.GetPhysicsObjectCount and ent:GetPhysicsObjectCount() or 0
+        for i = 0, count - 1 do
+            local ph = ent:GetPhysicsObjectNum(i)
+            if IsValid(ph) then
+                ph:Wake()
+                if mode == 1 then
+                    ph:EnableGravity(false)
+                    ph:SetVelocity(Vector(math.Rand(-25, 25), math.Rand(-25, 25), 65))
+                elseif mode == 2 then
+                    ph:EnableGravity(true)
+                    ph:ApplyForceCenter(dir * (18000 * forceScale))
+                elseif mode == 3 then
+                    ph:EnableGravity(true)
+                    ph:SetVelocity(Vector(0, 0, -900 * forceScale))
+                end
+            end
+        end
+    end
+
+    hook.Add("OnEntityCreated", "nw_ragdoll_physics_watch", function(ent)
+        if timer and timer.Simple then
+            timer.Simple(0, function() applyRagdollPhysics(ent) end)
+        end
+    end)
+end

@@ -73,6 +73,10 @@ local function saveConfig(name, mode)
         local c = GetConVar(cv)
         if c then data[cv] = persistentValue(cv, c) end
     end
+    if NW.exportCustomBinds and NW.customBinds and #NW.customBinds > 0 then
+        local serialized = NW.exportCustomBinds()
+        if serialized ~= "" then data._custom_binds = serialized end
+    end
 
     local json = codec(util.TableToJSON, data, true)
     if type(json) ~= "string" or #json > MAX_CONFIG_SIZE then
@@ -126,6 +130,9 @@ local function loadConfig(name)
         local c = cfg_allowed[cv] and GetConVar(cv)
         if c then c:SetString(tostring(val)) end
     end
+    if type(data._custom_binds) == "string" and NW.importCustomBinds then
+        NW.importCustomBinds(data._custom_binds)
+    end
 
     notify("Конфиг загружен: " .. name)
     return true
@@ -155,6 +162,10 @@ local function exportConfig()
             local value = persistentValue(cv, c)
             if value ~= c:GetDefault() then data[cv] = value end
         end
+    end
+    if NW.exportCustomBinds and NW.customBinds and #NW.customBinds > 0 then
+        local serialized = NW.exportCustomBinds()
+        if serialized ~= "" then data._custom_binds = serialized end
     end
     local json = codec(util.TableToJSON, data)
     if type(json) ~= "string" or #json > MAX_CONFIG_SIZE then return nil end
@@ -196,6 +207,9 @@ local function importConfig(text)
                 c:SetString(c:GetDefault())
             end
         end
+    end
+    if NW.importCustomBinds then
+        NW.importCustomBinds(type(data._custom_binds) == "string" and data._custom_binds or "")
     end
 
     notify("Конфиг импортирован")
@@ -261,19 +275,29 @@ local THEME_PRESETS = {
         bg = Color(26, 23, 20), panel = Color(34, 30, 26), row = Color(43, 38, 32),
         rowHov = Color(54, 47, 39), line = Color(70, 60, 49), text = Color(240, 233, 222), dim = Color(178, 164, 145)
     },
+    {
+        name = "Winter", nl = true, fx = "minimal", frost = true,
+        tag = "Neverwin  |  winter", sub = "WINTER",
+        defR = 148, defG = 194, defB = 224,
+        sec = Color(148, 194, 224),
+        bg = Color(14, 21, 30), panel = Color(20, 30, 42), row = Color(27, 40, 56),
+        rowHov = Color(35, 52, 72), line = Color(54, 78, 104), text = Color(236, 244, 252), dim = Color(158, 184, 208)
+    },
+    {
+        name = "Neverwin", nl = true, fx = "minimal",
+        tag = "Neverwin  |  signature", sub = "NEVERWIN",
+        defR = 59, defG = 158, defB = 255,
+        sec = Color(92, 182, 255),
+        bg = Color(9, 13, 22), panel = Color(13, 19, 31), row = Color(18, 26, 42),
+        rowHov = Color(25, 36, 56), line = Color(36, 52, 78), text = Color(235, 242, 252), dim = Color(148, 168, 196)
+    },
 }
 
 NW.themeNames = {}
 for i, p in ipairs(THEME_PRESETS) do NW.themeNames[i] = p.name end
 
-local function themeIndex(value)
-    value = tonumber(value) or 1
-    if value == 6 then return 1 end
-    return math.Clamp(value, 1, #THEME_PRESETS)
-end
-
 cvars.AddChangeCallback("cl_nw_ui_theme", function(_, _, new)
-    local idx = themeIndex(new)
+    local idx = math.Clamp(tonumber(new) or 1, 1, #THEME_PRESETS)
     local p = THEME_PRESETS[idx]
     if p and p.defR then
         RunConsoleCommand("cl_nw_ui_r", tostring(p.defR))
@@ -286,7 +310,7 @@ local legacyAccents = {
     [1]={255,48,85}, [2]={138,92,255}, [3]={255,55,185}, [4]={0,230,130}, [5]={255,192,55}
 }
 local function applyTheme()
-    local idx = themeIndex(cvarInt("cl_nw_ui_theme", 1))
+    local idx = math.Clamp(cvarInt("cl_nw_ui_theme", 1), 1, #THEME_PRESETS)
     local p = THEME_PRESETS[idx]
     local old = legacyAccents[idx]
     if idx == 1 and cvarInt("cl_nw_ui_r") == 0 and cvarInt("cl_nw_ui_g") == 168 and cvarInt("cl_nw_ui_b") == 255 then old = {0,168,255} end
@@ -318,12 +342,17 @@ local function applyTheme()
     NW.skin.r   = cvarInt("cl_nw_ui_radius", 4)
     NW.skin.wr  = cvarInt("cl_nw_ui_wradius", 8)
     NW.skin.nl  = true
+    NW.skin.frost = p.frost == true
 end
 
 local styleCvars = {
-    "cl_nw_ui_theme", "cl_nw_ui_rainbow", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b",
+    "cl_nw_ui_theme", "cl_nw_ui_nl_compact", "cl_nw_ui_rainbow", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b",
     "cl_nw_ui_radius", "cl_nw_ui_wradius", "cl_nw_ui_opacity",
     "cl_nw_ui_w", "cl_nw_ui_h", "cl_nw_ui_x", "cl_nw_ui_y",
+    "cl_nw_menu_hat", "cl_nw_watermark_hat", "cl_nw_menu_snow",
+    "cl_nw_menu_garland", "cl_nw_menu_garland_mode", "cl_nw_menu_tree",
+    "cl_nw_ny_widget", "cl_nw_ny_x", "cl_nw_ny_y",
+    "cl_nw_holiday_sounds", "cl_nw_holiday_vol",
     "cl_nw_watermark_brand", "cl_nw_watermark_version", "cl_nw_watermark_name", "cl_nw_watermark_ping", "cl_nw_watermark_logo", "cl_nw_watermark_fps", "cl_nw_watermark_time",
     "cl_nw_watermark_bg", "cl_nw_watermark_radius", "cl_nw_watermark_rainbow",
     "cl_nw_watermark_r", "cl_nw_watermark_g", "cl_nw_watermark_b",

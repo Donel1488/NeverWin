@@ -80,16 +80,24 @@ function NW.indexMenuControl(parent, row, label, cvar, options)
     return row
 end
 
-function NW.addMenuSearch(holder, entries, pages, selectTab)
-    local bar = vgui.Create("DPanel", holder)
-    bar:Dock(TOP)
-    bar:SetTall(34)
-    bar:DockMargin(0, 0, 8, 8)
+local searchIconMat = Material("nw_icons/search.png", "smooth")
+
+function NW.addMenuSearch(holder, entries, pages, selectTab, topHost)
+    local bar = vgui.Create("DPanel", topHost or holder)
+    if topHost then
+        bar:Dock(FILL)
+        bar:DockMargin(0, 0, 0, 0)
+    else
+        bar:Dock(TOP)
+        bar:SetTall(34)
+        bar:DockMargin(0, 0, 8, 8)
+    end
     bar.Paint = function() end
 
     local clear = vgui.Create("DButton", bar)
     clear:Dock(RIGHT)
-    clear:SetWide(32)
+    clear:SetWide(28)
+    clear:DockMargin(4, 0, 0, 0)
     clear:SetText("×")
     clear:SetTooltip(NW.L("Clear search"))
 
@@ -99,18 +107,29 @@ function NW.addMenuSearch(holder, entries, pages, selectTab)
     input:SetPlaceholderText(NW.L("Search settings..."))
     input:SetUpdateOnType(true)
     input:SetHistoryEnabled(false)
+    if topHost and input.SetTextInset then input:SetTextInset(26, 0) end
     input.Paint = function(self, w, h)
-        draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        local rad = math.max(NW.skin.r, 5)
+        draw.RoundedBox(rad, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
+        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.row)
+        local textX = 8
+        if topHost and searchIconMat and (not searchIconMat.IsError or not searchIconMat:IsError()) then
+            surface.SetMaterial(searchIconMat)
+            local ic = self:HasFocus() and NW.skin.accent or NW.skin.dim
+            surface.SetDrawColor(ic.r, ic.g, ic.b, 220)
+            surface.DrawTexturedRect(8, math.floor((h - 14) * 0.5), 14, 14)
+            textX = 28
+        end
         if self:GetValue() == "" and not self:HasFocus() then
-            draw.SimpleText("Search settings...", "nw_ui_small", 8, h / 2,
+            draw.SimpleText("Search settings...", "nw_ui_small", textX, h / 2,
                 NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
         self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
     end
     clear.Paint = function(self, w, h)
-        draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
-        draw.SimpleText("×", "nw_ui_title", w / 2, h / 2, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        local rad = math.max(NW.skin.r, 5)
+        draw.RoundedBox(rad, 0, 0, w, h, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
+        draw.SimpleText("×", "nw_ui_title", w / 2, h / 2 - 1, NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
 
     local results = vgui.Create("DScrollPanel", holder)
@@ -124,8 +143,12 @@ function NW.addMenuSearch(holder, entries, pages, selectTab)
         input:KillFocus()
         results:SetVisible(false)
         entry.select()
+        if entry.row and entry.row.nwExpandOwner then
+            entry.row.nwExpandOwner()
+        end
         timer.Simple(0, function()
             if not IsValid(entry.row) or not IsValid(entry.scroll) then return end
+            if entry.row.nwExpandOwner then entry.row.nwExpandOwner() end
             entry.scroll:InvalidateLayout(true)
             entry.scroll:ScrollToChild(entry.row)
             entry.row.searchHighlightUntil = RealTime() + 2

@@ -1,12 +1,12 @@
-# NeverWin 2.4
+# NeverWin 2.5W
 
-Дата релиза: **23 ноября 2026**  
+Дата релиза: **1 декабря 2026**  
 Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3736322373  
 Лицензия: **GNU GPL-3.0** ([LICENSE](LICENSE))
 
-Открытый исходный код аддона **NeverWin 2.4** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
+Открытый исходный код аддона **NeverWin 2.5W — New Year** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
 
-> **English overview:** Open-source release of **NeverWin 2.4** for Garry's Mod, matching live Steam Workshop item `3736322373`. Includes client-side aim/prediction/Hit Chance/Min Damage/Rage scanner/Manual AA, ESP/Chams/Glow/Tracers/3D Hitmarker/Sound ESP/Grenade trajectory, KZ movement & HUD widgets, validated JSON/`NW1:` configs, and EN/RU localization & search.
+> **English overview:** Open-source release of **NeverWin 2.5W (New Year)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Features a studio sidebar UI with the Neverwin Dark Navy theme (`#7`), universal inline keybind & value-override popups, Freestanding Anti-Aim, Shot Chams / Hit Capsule, Glow Rim & Overlay Chams, Soul particles, Auto Peek Tether, Floating graph KZ speedometer, Penetration & target dot, Custom Scope Overlay & Removals, Min Damage / Hit Chance overrides, fixed Double Tap / Autofire / instant Auto Scope & `dm_*` chams, optional New Year winter effects, EN/RU localization & search, and validated JSON / `NW1:` configs.
 
 ---
 
@@ -20,20 +20,25 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 
 ---
 
-## Основные возможности версии 2.4
+## Основные возможности версии 2.5W
 
+- **Интерфейс и бинды:**
+  - Новый **студийный макет меню**: полноразмерный сайдбар с категориями и карточкой профиля, логотип без обводки, верхняя панель с поиском и сохранением конфига в один клик, капсульные подвкладки, раскрытая по умолчанию карточка `Aimbot`, компактные строки с шестерёнкой `⚙` и палитрой (`Settings → Shape`), 7 тем оформления (включая **Neverwin `#7`** и **Winter**).
+  - **Универсальные встроенные бинды и подмена значений** на любом переключателе, ползунке или списке (ПКМ или иконка клавиши): режимы **`TOGGLE` / `HOLD`**, задаваемое **New value** при активации, несколько биндов на одну настройку, тумблер **Show in Binds** и виджет `Keybinds`.
+  - Два языка (**English / Русский**) с живым поиском по обоим языкам и ConVar, вкладка **Избранное (`★`)**, быстрый бинд **Panic / Clean screen**.
 - **Rage & Shooting (Client-side):**
-  - Клиентский **Silent Aim**, упреждение движущихся целей (`Aim prediction` без двойного вычитания скорости стрелка при прыжке и падении), `Autofire`, `Triggerbot`, `Auto Scope`, `Recoil control`.
-  - Фильтры **Hit Chance** (`32 / 64 / 128` лучей, поддержка `GetCone/GetSpread/CurCone` и наблюдаемого `Bullet.Spread`) и **Min damage** для клиентского выбора целей и автострельбы.
-  - Клиентский **Rage-сканер** с выбором `Center / 3 / 5` точек хитбоксов, запасным наведением по корпусу (`Fallback` / `Force body aim`), бюджетом трассировок и диагностикой.
-  - **Anti-aim** и **Manual AA** (`Automatic`, `Left`, `Right`, `Back` с поддержкой `Jitter`, `Spinbot`, `Ghost` и безопасным сохранением угла при броске гранат), плюс `Auto Stop`, `Auto Peek` и `Slow Walk`.
+  - Клиентский **Silent Aim**, упреждение движущихся целей (`Aim prediction`), `Autofire`, `Triggerbot`, `Recoil control`, исправленный **Double Tap & Autofire** (без холостых выстрелов и застревания в анимации перезарядки).
+  - Улучшенный **Auto Scope**: мгновенный выстрел на первом предсказанном тике прицела для CS:GO-снайперок (`SSG 08`, `AWP`, `SCAR-20`, `G3SG1`), сохранение быстрого ручного клика при выключенном `Autofire`, автоматический выход из мульти-зума при потере/убийстве цели, защита от ложного прицеливания на оружии без зума (включая `weapon_csgobase` при `sv_csgo_ironsight = 0` и варианты `Scopeless`).
+  - **Hit Chance** (`32 / 64 / 128` лучей) + **Hit Chance override**, **Min damage** + **Min damage override** с биндами и индикаторами у прицела, клиентский **Rage-сканер** (`Center / 3 / 5` точек хитбоксов, `Fallback` / `Force body aim`).
+  - **Freestanding Anti-Aim**, **Manual AA** (`Automatic`, `Left`, `Right`, `Back` с поддержкой `Jitter`, `Spinbot`, `Ghost` и безопасным сохранением угла для гранат), **Auto Stop** + **On-land auto stop**, **Auto Peek Tether & aura**, **Slow Walk**, **Auto grenade release** и **Fast ladder**.
 - **ESP, мир и визуалы:**
-  - **2D / 3D ESP**, `Dormant last known ESP` (до 30 с без лишних трасс), хитбоксы, скелет, индикаторы перезарядки/брони/дистанции, **Chams** (включая `Shield`, `Portal`, `Sphere`), сгруппированный **Glow**, 3D-превью, цели в радар, траектории гранат, **Sound ESP** и аватaры.
-  - Обновлённые **Bullet tracers** (сплошные ленты, старт от дула для CS:S / M9K / TFA / CW2 / ArcCW, бета 3D `Impact ring`), плавающие 3D-числа урона `Hit marker`, `Hitlog` с причинами промахов, личные звуки попаданий `nw_hitsounds` (`WAV / MP3 / OGG`), killstreak `Sky lightning`, `Night mode / Bloom / Custom skybox / Fog / Weather`.
-- **Интерфейс, бинды и конфиги:**
-  - Два языка (**English / Русский**) с живым поиском по обоим языкам и ConVar, вкладка **Избранное (`★`)**, выпадающие списки, 5 переработанных тем (`Graphite`, `Obsidian`, `Slate`, `Pine`, `Sand`).
-  - Режимы биндов **`TOGGLE` / `HOLD`**, быстрый бинд **Panic / Clean screen**, единый стек центральных индикаторов под прицелом, боевые индикаторы (Classic и иконки сбоку), спидометр KZ/Bhop с предскоростью и `Strafe Sync %`, виджеты `Bind list`, `Spectators`, `Session` и `Frame-time monitor`.
-  - Конфиги `garrysmod/data/nw_configs/*.json` с резервным копированием `.json.bak.dat` и откатом при ошибке записи, а также импорт/экспорт кодов `NW1:` с валидацией типов и ограничением 1 МиБ.
+  - **Shot chams (hit ghost) & Hit capsule**: затухающий 3D-слепок модели, неоновый скелет и капсула поражённой кости при попадании или убийстве.
+  - Обновлённые **Chams**: `Glow Rim`, `Overlay rim glow` поверх стандартного скина (на игроках и оружии), `Ragdoll chams`, восходящие частицы душ (`Soul particles`), а также стабильная работа чамсов и 3D-визуалов на всех `dm_*`-картах.
+  - **2D / 3D ESP**, `Dormant last known ESP` (до 30 с), хитбоксы, скелет, **Bullet tracers** (сплошные ленты, `Impact ring`), 3D-числа урона `Hit marker`, `Hitlog`, **Sound ESP** с кольцами перезарядки и выстрелов, событийные стрелки опасных гранат, траектории гранат, личные звуки попаданий `nw_hitsounds` (`WAV / MP3 / OGG`).
+  - **Custom Scope Overlay** с градиентными линиями (`World → Crosshair`), **Penetration & target dot**, `Scope zoom scale`, `Instant scope`, `Show weapon in scope`, **Removals** (визуальная отдача, тряска, ослепление, дым, декали, постобработка, физика трупов), `Night mode / Bloom / Custom skybox / Fog / Weather`.
+- **HUD и новогоднее оформление (`2.5W`):**
+  - Новый режим спидометра **Floating graph** (`Misc → HUD`) с графом разгона, pre-speed, метками прыжков, WASD и `Strafe Sync %`; боевые индикаторы `Classic` и `Side pills`, `Spectators`, `Radar`, `Session & performance`.
+  - Зимние фишки в `Settings → Theme → New Year`: тема `Winter` с инеем по углам, шапки на логотипе и ватермарке, снегопад в меню, 4-режимная гирлянда, ёлочка в сайдбаре, перетаскиваемый отсчёт до Нового года, праздничные звуки меню, `Ice Burst` и `Blizzard` для ауры и следа, а также опциональные морозное дыхание, снежные следы и иней на руках (выключены по умолчанию).
 
 ---
 
@@ -42,10 +47,11 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 Конфиги сохраняются в `garrysmod/data/nw_configs/*.json`.
 Имена файлов приводятся к нижнему регистру; допустимы латинские буквы,
 цифры, `_` и `-`. Импортируемые коды начинаются с `NW1:`.
-Загрузка файла меняет только сохранённые настройки; выберите профиль из
-выпадающего списка (кнопка «Обновить» перезаписывает выбранный профиль после
-подтверждения). Импорт кода сбрасывает отсутствующие настройки к значениям
-по умолчанию.
+Профили сохраняют настройки, пользовательские встроенные бинды (`_custom_binds`)
+и режимы биндов. Загрузка файла меняет только сохранённые настройки; выберите
+профиль из выпадающего списка (кнопка «Обновить» перезаписывает выбранный
+профиль после подтверждения). Импорт кода сбрасывает отсутствующие настройки
+к значениям по умолчанию.
 
 Перед перезаписью существующего конфига сохраняется и проверяется предыдущая
 версия в `nw_configs/<имя>.json.bak.dat`. Если копию записать не удалось,
@@ -73,113 +79,89 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 имена ConVar, модели, шрифты, пользовательские сообщения и имена конфигов
 не переводятся. Поиск одновременно индексирует английские и русские названия.
 
-Cobalt удалён; Graphite используется по умолчанию. Доступны `Graphite`,
-`Obsidian`, `Slate`, `Pine` и `Sand`: матовые поверхности, тонкие границы,
-приглушённые цвета, статичные заголовки и спокойное выделение вкладок.
-Индексы тем сохранены; старое значение Cobalt (0) отображается как Graphite,
-а темы 1–5 сохраняют свои номера.
+Доступны 7 тем оформления: `Graphite`, `Obsidian`, `Slate`, `Pine`, `Sand`,
+`Winter` и `Neverwin` (`#7`). Компактный режим строк с шестерёнкой `⚙`
+и палитрой, скругление окна и элементов, прозрачность фона и размер меню
+настраиваются в `Settings → Shape`.
 
-Логотип Eclipse установлен в `materials/neverwin/logo.png`. Watermark
-показывает Eclipse, название и версию (каждый элемент включается отдельно в
-`Settings → Watermark`), использует фон текущей темы и тонкую цветную линию;
-длинные ники сокращаются.
+Watermark настраивается в `Settings → Watermark` (логотип, название,
+версия, ник, пинг, FPS, время, цвет и прозрачность).
 
 ---
 
-## Ручной Anti-aim
+## Freestanding и ручной Anti-aim
+
+`Rage → Anti-aim → Freestanding`: автоматически прячет голову за ближайший
+угол стены относительно врагов, сохраняя `Jitter` и приоритет `Manual AA`.
 
 `Rage → Anti-aim → Manual AA`: `Automatic`, `Left`, `Right`, `Back`.
 Направления задают смещение yaw относительно реального взгляда:
 слева +90°, справа −90°, сзади 180°. Manual AA работает при включённом
-главном переключателе и имеет приоритет над автоматическим yaw и Spinbot.
-Если включены Anti-aim и режим Jitter, ручное направление служит базой, а Jitter
-продолжает качать yaw на `±Jitter range` вокруг него.
-При атаке, использовании и прицеливании ручной разворот не применяется.
+главном переключателе и имеет приоритет над автоматическим yaw, Freestanding и Spinbot.
+При атаке, использовании и прицеливании разворот отключается.
 
 Для гранат и распознанного метательного оружия подмена углов отключена всё
 время, пока оружие в руках: бросок может происходить после отпускания атаки
-или задержки анимации. Это касается ручного yaw, Anti-aim, Spinbot, pitch,
-silent aim и компенсации отдачи. После переключения на обычное оружие AA
-возобновляется. Распознаются стандартные frag/SLAM, holdtype `grenade`/`slam`
-и классы с `grenade`, `flashbang`, `molotov` или `satchel`.
+или задержки анимации. Это касается ручного yaw, Anti-aim, Freestanding, Spinbot,
+pitch, silent aim и компенсации отдачи.
 
-В `Binds → Keys` назначьте `Manual AA left/right/back`; поддерживаются
-`Toggle` и `Hold`. Повторное `Toggle`-нажатие снимает выбранное направление;
-`Hold` возвращает прежнее направление после отпускания. Индикация направления
-включается отдельным параметром.
+В `Binds → Keys` можно назначить отдельные клавиши `Manual AA left/right/back`;
+поддерживаются `Toggle` и `Hold`.
 
 ---
 
 ## Поиск по меню
 
-Над содержимым вкладок есть строка `Search / Поиск`. Поиск работает по всем
-вкладкам: названию настройки, разделу, имени ConVar и вариантам списков.
-Можно вводить несколько слов, например `crosshair color`, `прицел цвет`
-или точное имя `cl_nw_xhair_len`. Для распространённых функций добавлены
-русские ключевые слова: `бинд`, `удержание`, `отдача`, `разброс`, `радар`,
-`звук`, `прыжок`, `скорость`, `туман`, `конфиг` и другие.
-
-Нажмите результат или Enter, чтобы открыть нужную вкладку и подраздел,
-прокрутить к настройке и подсветить её на две секунды.
-`Escape` или кнопка `×` очищает поиск. Ввод текста не активирует игровые бинды.
+В верхней панели меню есть строка `Search settings... / Поиск настроек...`.
+Поиск работает по всем вкладкам: названию настройки, разделу, имени ConVar
+и вариантам списков, поддерживаются русские ключевые слова. Нажмите результат
+или `Enter`, чтобы открыть нужную вкладку и подраздел, прокрутить к настройке
+и подсветить её. `Escape` или кнопка `×` очищает поиск. Ввод текста не
+активирует игровые бинды.
 
 ---
 
 ## Расположение настроек
 
-`Misc` разделён по назначению:
-
-- `Movement` — BunnyHop, Autostrafe и прыжки (`Auto Stop`, `Auto Peek` и `Slow Walk` находятся в `Rage → Movement`).
-- `Camera` — мировой FOV, третье лицо, aspect ratio и наклон камеры.
-- `Viewmodel` — FOV, положение, поворот и покачивание модели оружия.
-- `HUD` — спидометр, боевые индикаторы, статистика прыжков, Keystrokes, `Session & performance`.
-- `Aura`, `Trail`, `Hat` — отдельные подразделы эффектов игрока.
-
-`Anti-aim`, `Manual AA`, `Ghost` и `Spinbot` находятся в `Rage → Anti-aim`.
-Настройки разброса расположены в `Weapon → Spread`; траектории гранат и шляпы ESP — в
-`ESP → Extra`. Шляпа собственного персонажа настраивается в `Misc → Hat`.
+- `Rage` — `Aimbot`, `Targets`, `FOV circle`, `Shooting` (Autofire, Triggerbot, Hit Chance, Min damage + overrides, Auto scope), `Scanner`, `Movement` (Auto Stop, On-land stop, Auto Peek Tether, Slow Walk, Air duck), `Anti-aim` (Freestanding, Ghost, Manual AA, Spinbot).
+- `Weapon` — `General`, `Spread`, `Hitlog`, `Hit sound`, `Hit marker`, `Hurt`, `Killstreak`.
+- `ESP` — `Targets`, `Box`, `Bars`, `Info`, `Extra` (хитбоксы, скелет, траектории гранат, ауры), `Lines`, `Chams` (включая `Glow Rim`, `Overlay rim glow`, `Shot chams`, `Soul particles`), `Style`, `Tracers`, `Glow`, `Sound`.
+- `World` — `Night`, `Color`, `Bloom`, `Skybox`, `Fog`, `Lighting`, `Crosshair` (прицел, `Penetration & target dot`, `Scope overlay`), `Weather`, `Removals` (визуальная отдача, дым, ослепление, физика трупов).
+- `Misc` — `Movement`, `Camera` (`World FOV`, `Third person`, `Aspect ratio`, `Visual recoil`, `Scope options`), `Viewmodel`, `HUD` (`Speedometer / Floating graph`, `Combat indicators`, `Jump stats`, `Keystrokes`, `Session & performance`), `Aura`, `Trail`, `Hat`.
 
 ---
 
-## Режимы биндов
+## Режимы биндов и встроенные бинды
 
-В `Binds → Keys` под назначенной клавишей каждой функции есть кнопка режима:
+Бинд можно повесить двумя способами:
 
-- `TOGGLE / Переключение` — нажатие переключает функцию; повторное нажатие
-  переключает её обратно. Это режим по умолчанию для совместимости.
-- `HOLD / Удержание` — функция активна, пока клавиша удерживается.
-  После отпускания возвращается прежнее значение. Если функция уже была
-  включена до удержания, она останется включённой.
+1. **Через раздел `Binds → Keys`** — фиксированный список быстрых биндов с выбором `TOGGLE / HOLD`.
+2. **Напрямую на любом элементе меню** (ПКМ по строке или нажатие на иконку клавиши) — открывается всплывающее окно бинда:
+   - выбор клавиши (`Escape` отменяет, крестик/`Backspace`/`Delete` очищает);
+   - режим **`Toggle`** (переключение) или **`Hold`** (удержание);
+   - **`New value`** — значение переключателя, ползунка или списка, которое применится при срабатывании бинда;
+   - **`+ Add bind`** — несколько биндов с разными значениями на одну настройку;
+   - **`Show in Binds`** — отображение в виджете `Keybinds`.
 
-Бинд открытия меню всегда работает по нажатию. Режимы сохраняются в конфигах.
-Клавиша назначается нажатием на верхнюю часть строки; `Escape` отменяет выбор,
-`Backspace`/`Delete` снимает назначение.
-
-В `Binds → Widget` включите `Bind list`, чтобы видеть активные функции,
-клавиши, режимы `HOLD/TOGGLE` и состояния `ON/OFF`. Параметр
-`Show disabled binds too` добавляет выключенные функции. Виджет можно
-перетаскивать при открытом меню.
-
-При вводе текста, открытии консоли, потере фокуса игры или переназначении
-клавиши удержание прекращается. Сохранение и экспорт конфига записывают
-базовое (постоянное) значение, а загрузка/импорт и полный сброс освобождают удержания.
+Пользовательские бинды сохраняются в `garrysmod/data/nw_custom_binds.json` и
+экспортируются/загружаются вместе с профилями конфигов. При вводе текста,
+открытии консоли или потере фокуса игры удержания сбрасываются.
 
 ---
 
 ## Hit Chance, Min Damage и клиентский сканер Rage
 
 ### Hit Chance (`Rage → Shooting`)
-- `Enable Hit Chance` + `Minimum Hit Chance (%)` (по умолчанию `60%`, `0%` отключает фильтр).
+- `Enable Hit Chance` + `Minimum Hit Chance (%)` (по умолчанию `60%`, `0%` отключает фильтр) + **Hit Chance override** для быстрого снижения/переопределения порога по бинду.
 - Режим качества выбирает **32, 64 или 128** пробных лучей с проверкой цели и препятствий. Auto Scope выполняется до проверки порога, а Auto Stop работает во время ожидания.
-- Источники разброса: `GetCone/GetSpread/GetPrimaryCone` / `CurCone`, недавний `Bullet.Spread` (до 1 секунды при неизменных условиях), `Primary.Spread/Cone`, базовые значения HL2 hitscan. Если данных нет, отображается `unknown spread` и автовыстрел блокируется.
-- Индикатор возле прицела показывает `HC ~оценка% / порог%`, `READY` или `WAIT`.
+- Источники разброса: `GetCone/GetSpread/GetPrimaryCone` / `CurCone`, недавний `Bullet.Spread` (до 1 секунды при неизменных условиях), `Primary.Spread/Cone`, базовые значения HL2 hitscan.
 
 ### Min Damage (`Rage → Shooting`)
-- Задаёт порог расчётного урона одной пули/дробины (учитываются стандартные множители хитгрупп и броня) для клиентского выбора цели, `Autofire` и `Triggerbot`. Ноль отключает фильтр, неизвестный урон отображается как `?`.
+- Задаёт порог расчётного урона одной пули/дробины (учитываются стандартные множители хитгрупп и броня) для клиентского выбора цели, `Autofire` и `Triggerbot` + **Min damage override** по бинду. Ноль отключает фильтр, неизвестный урон отображается как `?`.
 
 ### Клиентский сканер Rage (`Rage → Scanner`)
 - `Enable client scanner` (по умолчанию выключен): проверяет хитбоксы головы, груди и живота с помощью `Entity:GetHitBoxBounds` и `Entity:GetBoneMatrix` в режимах `Centers / 3 points / 5 points` + `Point scale`.
-- Поддерживает `Body aim` fallback / `Force body aim` (Toggle/Hold), лимиты кандидатов и трассировок за такт (по умолчанию 8 кандидатов, 48 трасс, кэш на такт), предел дальности, выделение цели в ESP (`ESP → Extra → Highlight scanner target`) и диагностику.
+- Поддерживает `Body aim` fallback / `Force body aim` (Toggle/Hold), лимиты кандидатов и трассировок за такт (по умолчанию 8 кандидатов, 48 трасс, кэш на такт), предел дальности, выделение цели и диагностику.
 
 ---
 
@@ -190,7 +172,7 @@ silent aim и компенсации отдачи. После переключе
 ├── LICENSE                       # GNU General Public License v3.0
 ├── lua/                          # Исходный код аддона (autorun + neverwin/*)
 ├── materials/                    # Материалы Chams, логотип и иконки
-└── sound/                        # Встроенные hitsound и killstreak звуки
+└── sound/                        # Встроенные hitsound, killstreak и holiday звуки
 ```
 
 > Примечание: `cl_visuals.lua` и `cl_esp_extra.lua` в `lua/neverwin/` — прежние модули, не подключаемые загрузчиком (`lua/autorun/neverwin.lua`): соответствующие функции работают в активных модулях.

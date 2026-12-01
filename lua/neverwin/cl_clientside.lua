@@ -156,6 +156,7 @@ local function findRagdoll(rec)
 end
 
 local killFx3D = {}
+local killSnowMat = Material("neverwin/snowflake.png", "smooth mips")
 local killBeamMat = Material("effects/laser1")
 local killGlowMat = Material("sprites/light_glow02_add")
 
@@ -179,34 +180,63 @@ local function makeBoltPoints(topPos, botPos, steps, spread)
 end
 
 function NW.triggerKillFx3D(kind, pos)
-    if kind ~= 6 or not pos then return false end
+    if (kind ~= 5 and kind ~= 6) or not pos then return false end
     local now = RealTime and RealTime() or CurTime()
     local base = Vector(pos.x, pos.y, pos.z)
-    local entry = { pos = base, born = now }
+    local entry = { kind = kind, pos = base, born = now }
 
-    entry.life = 0.6
-    local sky = base + Vector(math.Rand(-60, 60), math.Rand(-60, 60), 920)
-    local ground = base + Vector(0, 0, 12)
-    entry.bolt = makeBoltPoints(sky, ground, 18, 42)
-    entry.forks = {}
-    for f = 1, 3 do
-        local idx = math.random(5, 13)
-        local start = entry.bolt[idx]
-        local dir = Vector(math.Rand(-1, 1), math.Rand(-1, 1), -0.9):GetNormalized()
-        entry.forks[f] = makeBoltPoints(start, start + dir * math.Rand(110, 220), 6, 18)
-    end
-    if DynamicLight then
-        local dl = DynamicLight(math.random(50000, 59999))
-        if dl then
-            dl.pos = ground + Vector(0, 0, 28)
-            dl.r, dl.g, dl.b = 145, 215, 255
-            dl.brightness = 6
-            dl.decay = 900
-            dl.size = 340
-            dl.dietime = CurTime() + 0.45
+    if kind == 5 then
+        entry.life = 1.35
+        entry.flakes = {}
+        for i = 1, 24 do
+            local ang = (i / 24) * math.pi * 2 + math.Rand(-0.2, 0.2)
+            local spd = math.Rand(55, 165)
+            entry.flakes[i] = {
+                vx = math.cos(ang) * spd,
+                vy = math.sin(ang) * spd,
+                vz = math.Rand(45, 150),
+                size = math.Rand(7, 16),
+                spin = math.Rand(-180, 180),
+                phase = math.Rand(0, 6.28),
+            }
         end
+        if DynamicLight then
+            local dl = DynamicLight(math.random(40000, 49999))
+            if dl then
+                dl.pos = base + Vector(0, 0, 36)
+                dl.r, dl.g, dl.b = 150, 220, 255
+                dl.brightness = 4
+                dl.decay = 600
+                dl.size = 240
+                dl.dietime = CurTime() + 0.55
+            end
+        end
+        if surface and surface.PlaySound then surface.PlaySound("physics/glass/glass_impact_bullet4.wav") end
+    elseif kind == 6 then
+        entry.life = 0.6
+        local sky = base + Vector(math.Rand(-60, 60), math.Rand(-60, 60), 920)
+        local ground = base + Vector(0, 0, 12)
+        entry.bolt = makeBoltPoints(sky, ground, 18, 42)
+        entry.forks = {}
+        for f = 1, 3 do
+            local idx = math.random(5, 13)
+            local start = entry.bolt[idx]
+            local dir = Vector(math.Rand(-1, 1), math.Rand(-1, 1), -0.9):GetNormalized()
+            entry.forks[f] = makeBoltPoints(start, start + dir * math.Rand(110, 220), 6, 18)
+        end
+        if DynamicLight then
+            local dl = DynamicLight(math.random(50000, 59999))
+            if dl then
+                dl.pos = ground + Vector(0, 0, 28)
+                dl.r, dl.g, dl.b = 145, 215, 255
+                dl.brightness = 6
+                dl.decay = 900
+                dl.size = 340
+                dl.dietime = CurTime() + 0.45
+            end
+        end
+        if surface and surface.PlaySound then surface.PlaySound("ambient/energy/zap7.wav") end
     end
-    if surface and surface.PlaySound then surface.PlaySound("ambient/energy/zap7.wav") end
 
     killFx3D[#killFx3D + 1] = entry
     while #killFx3D > 16 do table.remove(killFx3D, 1) end
@@ -223,8 +253,8 @@ if net and net.Receive then
     end)
 end
 
-hook.Add("PostDrawTranslucentRenderables", "nw_killfx_3d_draw", function(depth, sky)
-    if depth or sky or #killFx3D == 0 then return end
+hook.Add("PostDrawTranslucentRenderables", "nw_killfx_3d_draw", function(depth, sky, sky3d)
+    if depth or sky3d or #killFx3D == 0 then return end
     if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
 
     local now = RealTime and RealTime() or CurTime()
@@ -236,38 +266,69 @@ hook.Add("PostDrawTranslucentRenderables", "nw_killfx_3d_draw", function(depth, 
         else
             age = math.max(0, age)
             local frac = age / f.life
-            local flick = (math.sin(now * 65 + i * 3) > -0.35) and 1 or 0.45
-            local a = math.floor(255 * (1 - frac) * flick)
-            if not killBeamMat:IsError() then render.SetMaterial(killBeamMat) else render.SetColorMaterial() end
-            local function drawBolt(pts, wGlow, wCore, alpha)
-                if not (render.StartBeam and render.AddBeam and render.EndBeam) then return end
-                render.StartBeam(#pts)
-                for k = 1, #pts do
-                    render.AddBeam(pts[k], wGlow, k / #pts, Color(110, 200, 255, math.floor(alpha * 0.45)))
+            if f.kind == 5 then
+                local ringR = 12 + (1 - (1 - frac) * (1 - frac)) * 110
+                local ringA = math.floor(220 * (1 - frac))
+                if not killBeamMat:IsError() then render.SetMaterial(killBeamMat) else render.SetColorMaterial() end
+                if render.StartBeam and render.AddBeam and render.EndBeam then
+                    render.StartBeam(KILL_RING_STEPS + 1)
+                    for k = 0, KILL_RING_STEPS do
+                        local rp = f.pos + Vector(killRingCos[k] * ringR, killRingSin[k] * ringR, 4)
+                        render.AddBeam(rp, 5 * (1 - frac) + 1, k / KILL_RING_STEPS, Color(165, 228, 255, ringA))
+                    end
+                    render.EndBeam()
                 end
-                render.EndBeam()
-                render.StartBeam(#pts)
-                for k = 1, #pts do
-                    render.AddBeam(pts[k], wCore, k / #pts, Color(235, 248, 255, alpha))
+                if frac < 0.35 and not killGlowMat:IsError() then
+                    local flashA = math.floor(240 * (1 - frac / 0.35))
+                    render.SetMaterial(killGlowMat)
+                    render.DrawSprite(f.pos + Vector(0, 0, 36), 80 + frac * 160, 80 + frac * 160, Color(180, 232, 255, flashA))
                 end
-                render.EndBeam()
-            end
-            drawBolt(f.bolt, 24 * (1 - frac * 0.4), 7 * (1 - frac * 0.5), a)
-            for _, fk in ipairs(f.forks) do
-                drawBolt(fk, 10 * (1 - frac * 0.4), 3 * (1 - frac * 0.5), math.floor(a * 0.8))
-            end
-            local ringR = 10 + (1 - (1 - frac) * (1 - frac)) * 125
-            if render.StartBeam and render.AddBeam and render.EndBeam then
-                render.StartBeam(KILL_RING_STEPS + 1)
-                for k = 0, KILL_RING_STEPS do
-                    local rp = f.pos + Vector(killRingCos[k] * ringR, killRingSin[k] * ringR, 4)
-                    render.AddBeam(rp, 6 * (1 - frac) + 1, k / KILL_RING_STEPS, Color(140, 215, 255, a))
+                if not killSnowMat:IsError() then
+                    render.SetMaterial(killSnowMat)
+                    local fa = math.floor(255 * math.Clamp(1 - frac ^ 1.4, 0, 1))
+                    for _, fl in ipairs(f.flakes) do
+                        local drag = 1 - frac * 0.45
+                        local px = f.pos.x + fl.vx * age * drag + math.sin(now * 4 + fl.phase) * 6
+                        local py = f.pos.y + fl.vy * age * drag + math.cos(now * 4 + fl.phase) * 6
+                        local pz = f.pos.z + 34 + fl.vz * age - 110 * age * age
+                        local sz = fl.size * (1 - frac * 0.4)
+                        render.DrawSprite(Vector(px, py, math.max(f.pos.z + 2, pz)), sz, sz, Color(220, 244, 255, fa))
+                    end
                 end
-                render.EndBeam()
-            end
-            if frac < 0.4 and not killGlowMat:IsError() then
-                render.SetMaterial(killGlowMat)
-                render.DrawSprite(f.pos + Vector(0, 0, 24), 120 * (1 - frac), 120 * (1 - frac), Color(180, 230, 255, a))
+            elseif f.kind == 6 then
+                local flick = (math.sin(now * 65 + i * 3) > -0.35) and 1 or 0.45
+                local a = math.floor(255 * (1 - frac) * flick)
+                if not killBeamMat:IsError() then render.SetMaterial(killBeamMat) else render.SetColorMaterial() end
+                local function drawBolt(pts, wGlow, wCore, alpha)
+                    if not (render.StartBeam and render.AddBeam and render.EndBeam) then return end
+                    render.StartBeam(#pts)
+                    for k = 1, #pts do
+                        render.AddBeam(pts[k], wGlow, k / #pts, Color(110, 200, 255, math.floor(alpha * 0.45)))
+                    end
+                    render.EndBeam()
+                    render.StartBeam(#pts)
+                    for k = 1, #pts do
+                        render.AddBeam(pts[k], wCore, k / #pts, Color(235, 248, 255, alpha))
+                    end
+                    render.EndBeam()
+                end
+                drawBolt(f.bolt, 24 * (1 - frac * 0.4), 7 * (1 - frac * 0.5), a)
+                for _, fk in ipairs(f.forks) do
+                    drawBolt(fk, 10 * (1 - frac * 0.4), 3 * (1 - frac * 0.5), math.floor(a * 0.8))
+                end
+                local ringR = 10 + (1 - (1 - frac) * (1 - frac)) * 125
+                if render.StartBeam and render.AddBeam and render.EndBeam then
+                    render.StartBeam(KILL_RING_STEPS + 1)
+                    for k = 0, KILL_RING_STEPS do
+                        local rp = f.pos + Vector(killRingCos[k] * ringR, killRingSin[k] * ringR, 4)
+                        render.AddBeam(rp, 6 * (1 - frac) + 1, k / KILL_RING_STEPS, Color(140, 215, 255, a))
+                    end
+                    render.EndBeam()
+                end
+                if frac < 0.4 and not killGlowMat:IsError() then
+                    render.SetMaterial(killGlowMat)
+                    render.DrawSprite(f.pos + Vector(0, 0, 24), 120 * (1 - frac), 120 * (1 - frac), Color(180, 230, 255, a))
+                end
             end
         end
     end
@@ -275,12 +336,12 @@ end)
 
 function NW.onKillFx(rec)
     local kind = math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 6)
-    if kind == 0 or kind == 5 then return end
+    if kind == 0 then return end
 
-    if kind == 6 then
+    if kind == 5 or kind == 6 then
         local pos = rec and (rec.pos or (IsValid(rec.ent) and rec.ent:GetPos()))
         if pos then NW.triggerKillFx3D(kind, pos) end
-        return
+        if kind == 6 then return end
     end
 
     local tries = 0
@@ -289,7 +350,7 @@ function NW.onKillFx(rec)
         local rag = findRagdoll(rec)
         if IsValid(rag) then
             rag.nwFx = true
-            fx[#fx + 1] = { ent = rag, kind = kind, t0 = CurTime(), emit = 0 }
+            fx[#fx + 1] = { ent = rag, kind = kind == 5 and 3 or kind, t0 = CurTime(), emit = 0 }
         elseif tries < 10 then
             timer.Simple(0.05, attempt)
         end
@@ -399,8 +460,9 @@ local function handleDamage(rec, dmg, hp, now)
     if not s then return end
 
     local kill = hp <= 0
-    local hitPos = (s.hitPos and s.hitPos[rec.idx]) or (IsValid(rec.ent) and rec.ent:WorldSpaceCenter() or rec.pos)
-    NW.onHit(s.hg[rec.idx] or 0, kill, dmg, math.max(hp, 0), rec.is_ply, rec.name, hitPos)
+    local targetEnt = IsValid(rec.ent) and rec.ent or (Entity and rec.idx and Entity(rec.idx)) or nil
+    local hitPos = (s.hitPos and s.hitPos[rec.idx]) or (IsValid(targetEnt) and targetEnt:WorldSpaceCenter() or rec.pos)
+    NW.onHit(s.hg[rec.idx] or 0, kill, dmg, math.max(hp, 0), rec.is_ply, rec.name, hitPos, targetEnt)
     if kill then NW.onKillFx(rec) end
 end
 

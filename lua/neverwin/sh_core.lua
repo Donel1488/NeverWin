@@ -160,21 +160,81 @@ local function isMelee(wep)
 end
 
 local sniper_patterns = {
-    "sniper", "awp", "scout", "ssg", "g3sg1", "scar20", "svd", "dragunov",
+    "sniper", "awp", "scout", "ssg", "ssg08", "ssg 08", "sg008", "sg 008",
+    "g3sg1", "scar20", "scar-20", "scar_20", "sg550", "sg 550", "svd", "dragunov",
     "m24", "m40", "m82", "barrett", "intervention", "kar98", "mosin",
     "crossbow", "gauss", "railgun", "dmr", "sr25", "psg", "sv98", "l96",
 }
+
+local function isWeaponReloading(wep)
+    if not IsValid(wep) then return false end
+    if isfunction(wep.GetReloading) then
+        local ok, v = pcall(wep.GetReloading, wep)
+        if ok and v then return true end
+    end
+    if wep.CW20Weapon and istable(wep.dt) and wep.dt.State == 4 then
+        return true
+    end
+    if wep.GetNWBool and (wep:GetNWBool("reloading", false) or wep:GetNWBool("IsReloading", false) or wep:GetNWBool("Reloading", false)) then
+        return true
+    end
+    if SERVER and isfunction(wep.GetInternalVariable) then
+        local ok, v = pcall(wep.GetInternalVariable, wep, "m_bInReload")
+        if ok and v == true then return true end
+    end
+    if wep.GetActivity and wep:GetActivity() == ACT_VM_RELOAD then
+        local npf = wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() or 0
+        local empty = wep.Clip1 and wep:Clip1() == 0
+        if npf > CurTime() or empty then
+            return true
+        end
+    end
+    return false
+end
+
+local function isNonZeroVec(v)
+    if type(v) ~= "userdata" and type(v) ~= "table" then return false end
+    local x = tonumber(v.x) or 0
+    local y = tonumber(v.y) or 0
+    local z = tonumber(v.z) or 0
+    return (x * x + y * y + z * z) > 0.0001
+end
+
+local function isCsgoBaseWeapon(wep, class)
+    return wep.Base == "weapon_csgobase" or string.find(class, "weapon_csgo_", 1, true) ~= nil
+end
 
 local function canWeaponScope(wep, allowAny)
     if not (IsValid(wep) and is_firearm(wep)) then return false end
     local class = string.lower(wep:GetClass() or "")
     local pname = string.lower(wep.GetPrintName and wep:GetPrintName() or "")
-    for i = 1, #sniper_patterns do
-        local pat = sniper_patterns[i]
-        if string.find(class, pat, 1, true) or string.find(pname, pat, 1, true) then
+    local scopeless = string.find(class, "scopeless", 1, true) ~= nil
+        or string.find(class, "noscope", 1, true) ~= nil
+        or string.find(pname, "scopeless", 1, true) ~= nil
+        or string.find(pname, "noscope", 1, true) ~= nil
+
+    if isCsgoBaseWeapon(wep, class) then
+        if not scopeless and (isfunction(wep.GetZoomLevel) or string.find(class, "_aug", 1, true) or string.find(class, "_sg553", 1, true)) then
             return true
         end
+        if not allowAny then return false end
+        local cv = GetConVar and GetConVar("sv_csgo_ironsight")
+        if not cv or cv:GetInt() ~= 1 then return false end
+        if string.find(class, "revolver", 1, true) or string.find(class, "_dual", 1, true) or string.find(class, "_elite", 1, true) then
+            return false
+        end
+        return (tonumber(wep.IronSightsFov) or 0) > 0 and isNonZeroVec(wep.IronSightsPos)
     end
+
+    if not scopeless then
+        for i = 1, #sniper_patterns do
+            local pat = sniper_patterns[i]
+            if string.find(class, pat, 1, true) or string.find(pname, pat, 1, true) then
+                return true
+            end
+        end
+    end
+
     local sec = wep.Secondary
     if istable(sec) then
         if (tonumber(sec.ScopeZoom) or 0) > 0 or sec.UseACOG or sec.UseMilDot or sec.UseSVD or sec.UseParabolic or sec.UseElcan or sec.UseGreenDuplex then
@@ -184,9 +244,29 @@ local function canWeaponScope(wep, allowAny)
             return true
         end
     end
-    if wep.Scoped ~= nil or isfunction(wep.GetScoped) then return true end
+
+    if wep.Scoped == true then return true end
+
     if allowAny then
-        if isfunction(wep.GetIronSights) or isfunction(wep.GetIronsights) or wep.IronSightsPos or wep.SightsPos or wep.ArcCW or wep.ARC9 or wep.IsTFAWeapon or wep.CW20Weapon then
+        if wep.IsTFAWeapon then
+            if (istable(wep.data) and wep.data.ironsights == 0) or wep.IronSights == false then
+                return false
+            end
+            return true
+        end
+        if wep.ArcCW or wep.ARC9 or wep.CW20Weapon then
+            if wep.IronSights == false or wep.HasSights == false then
+                return false
+            end
+            return true
+        end
+        if isNonZeroVec(wep.IronSightsPos) or isNonZeroVec(wep.SightsPos) then
+            return wep.IronSights ~= false
+        end
+        if isfunction(wep.GetIronSights) or isfunction(wep.GetIronsights) then
+            if wep.IronSights == false then return false end
+            if wep.IronSightsPos ~= nil and not isNonZeroVec(wep.IronSightsPos) then return false end
+            if wep.SightsPos ~= nil and not isNonZeroVec(wep.SightsPos) then return false end
             return true
         end
     end
@@ -210,10 +290,17 @@ local function isPlayerScoped(ply, wep)
     end
 
     if IsValid(wep) then
-        if wep:GetNWBool("Scoped", false) or wep:GetNWBool("IsScoped", false) or wep:GetNWBool("IronSights", false) then
+        if isCsgoBaseWeapon(wep, string.lower(wep:GetClass() or "")) and isfunction(wep.GetZoomLevel) then
+            local ok, zl = pcall(wep.GetZoomLevel, wep)
+            if ok and zl == 2 then return true end
+        end
+        if wep.GetNWBool and (wep:GetNWBool("Scoped", false) or wep:GetNWBool("Scope", false) or wep:GetNWBool("IsScoped", false) or wep:GetNWBool("IronSights", false) or wep:GetNWBool("Ironsights", false)) then
             return true
         end
-        if wep.Scoped == true or wep.IsScoped == true then return true end
+        if wep.GetNWInt and (wep:GetNWInt("ScopeState", 0) > 0 or wep:GetNWInt("ZoomLevel", 0) > 0 or wep:GetNWInt("Zoom", 0) > 0) then
+            return true
+        end
+        if wep.IsScoped == true then return true end
         if isfunction(wep.GetScoped) then
             local ok, v = pcall(wep.GetScoped, wep)
             if ok and v then return true end
@@ -235,9 +322,6 @@ local function isPlayerScoped(ply, wep)
             if ok and tonumber(amt) and tonumber(amt) > 0.25 then return true end
         end
         if wep.CW20Weapon and istable(wep.dt) and wep.dt.State == 2 then
-            return true
-        end
-        if is_firearm(wep) and ply:KeyDown(IN_ATTACK2) and canWeaponScope(wep, true) then
             return true
         end
     end
@@ -636,6 +720,7 @@ NW.get_esp_color = get_esp_color
 NW.get_head_pos = get_head_pos
 NW.is_firearm = is_firearm
 NW.isMelee = isMelee
+NW.isWeaponReloading = isWeaponReloading
 NW.canWeaponScope = canWeaponScope
 NW.isPlayerScoped = isPlayerScoped
 NW.get_cfg = get_cfg

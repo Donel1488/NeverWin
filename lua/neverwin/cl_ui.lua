@@ -23,9 +23,31 @@ NW.skin = {
 }
 
 surface.CreateFont("nw_ui_title", { font = "Roboto", size = 24, weight = 800, antialias = true })
-surface.CreateFont("nw_ui_tab",   { font = "Roboto", size = 17, weight = 700, antialias = true })
-surface.CreateFont("nw_ui_text",  { font = "Roboto", size = 16, weight = 500, antialias = true })
+surface.CreateFont("nw_ui_tab",   { font = "Roboto", size = 16, weight = 700, antialias = true })
+surface.CreateFont("nw_ui_text",  { font = "Roboto", size = 15, weight = 500, antialias = true })
 surface.CreateFont("nw_ui_small", { font = "Roboto", size = 13, weight = 600, antialias = true })
+surface.CreateFont("nw_ui_cat",   { font = "Roboto", size = 11, weight = 800, antialias = true })
+
+local gearMat = Material("nw_icons/gear.png", "smooth")
+NW.openGears = NW.openGears or { ["cl_weapon_aimbot_toggle"] = true }
+
+local MULTI_TOGGLE_CARDS = {
+    ["General"] = true,
+    ["Targets"] = true,
+    ["Shooting movement"] = true,
+    ["Automatic fire"] = true,
+    ["Client scanner"] = true,
+    ["Anti-aim"] = true,
+    ["New Year"] = true,
+    ["Jumping"] = true,
+    ["Session & performance"] = true,
+    ["BunnyHop & strafing"] = true,
+    ["Auto scope"] = true,
+    ["Visual recoil"] = true,
+    ["Removals"] = true,
+    ["Scope options"] = true,
+    ["Damage threshold"] = true,
+}
 
 local function LerpColor(t, a, b)
     return Color(Lerp(t, a.r, b.r), Lerp(t, a.g, b.g), Lerp(t, a.b, b.b), Lerp(t, a.a or 255, b.a or 255))
@@ -100,6 +122,7 @@ function NW.toggleFavorite(cvar)
         end
     end
     saveFavorites()
+    if NW.playHolidaySound then NW.playHolidaySound(added and "on" or "off") end
     if NW.refreshFavoritesPage then NW.refreshFavoritesPage() end
     return added
 end
@@ -131,11 +154,13 @@ local function attachFavoriteStar(row, cvar, yPos)
 end
 
 local CARD_HEAD = 34
+local startCardSet
 
 local function cardHeight(card)
+    if not IsValid(card) then return CARD_HEAD + 10 end
     local total = CARD_HEAD + 10
     for _, c in ipairs(card:GetChildren()) do
-        if c:IsVisible() then
+        if IsValid(c) and c:IsVisible() then
             local _, mt, _, mb = c:GetDockMargin()
             total = total + c:GetTall() + mt + mb
         end
@@ -144,16 +169,29 @@ local function cardHeight(card)
 end
 
 local function columnHeight(col)
+    if not IsValid(col) then return 0 end
     local total = 0
     for _, c in ipairs(col:GetChildren()) do
-        local _, mt, _, mb = c:GetDockMargin()
-        total = total + cardHeight(c) + mt + mb
+        if IsValid(c) then
+            local _, mt, _, mb = c:GetDockMargin()
+            total = total + cardHeight(c) + mt + mb
+        end
     end
     return total
 end
 
-local function startCard(sp, title)
+local function ensureCardSet(sp, fallbackTitle)
     local cs = sp.cardSet
+    if not cs then return nil end
+    if not IsValid(cs.left) or not IsValid(cs.right) then
+        cs = startCardSet(sp, cs.title or fallbackTitle or "")
+        sp.cardSet = cs
+    end
+    return cs
+end
+
+local function startCard(sp, title)
+    local cs = ensureCardSet(sp, title)
     local target = (columnHeight(cs.left) <= columnHeight(cs.right)) and cs.left or cs.right
 
     local card = vgui.Create("DPanel", target)
@@ -162,28 +200,22 @@ local function startCard(sp, title)
     card:DockPadding(8, CARD_HEAD, 4, 8)
     card:SetTall(CARD_HEAD + 10)
     card.title = title
+    card.controlCount = 0
+    card.isMultiToggle = MULTI_TOGGLE_CARDS[title] == true
+    card.parentScroll = sp
+    card.parentCol = target
+    card.parentCols = cs.cols
 
     card.Paint = function(self, w, h)
         local ac  = NW.skin.accent
-        local sec = NW.skin.sec or ac
-        local fx  = NW.skin.fx or "minimal"
-        local rad = NW.skin.r + 2
-
-        if fx == "minimal" then
-            draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
-            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
-            draw.SimpleText(self.title, "nw_ui_tab", 12, 9, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-            surface.SetDrawColor(NW.skin.line)
-            surface.DrawRect(12, CARD_HEAD - 3, w - 24, 1)
-            return
-        end
+        local rad = math.max(NW.skin.r + 2, 6)
 
         draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
         draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
-        draw.RoundedBox(1, 12, 11, 3, 14, ac)
-        draw.SimpleText(self.title, "nw_ui_tab", 22, 8, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        draw.RoundedBox(2, 11, 10, 3, 14, ac)
+        draw.SimpleText(self.title, "nw_ui_tab", 20, 9, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         surface.SetDrawColor(NW.skin.line)
-        surface.DrawRect(10, CARD_HEAD - 4, w - 20, 1)
+        surface.DrawRect(10, CARD_HEAD - 3, w - 20, 1)
     end
 
     function card:PerformLayout()
@@ -195,7 +227,7 @@ local function startCard(sp, title)
     return card
 end
 
-local function startCardSet(sp, title)
+startCardSet = function(sp, title)
     sp:GetCanvas():DockPadding(0, 0, 0, 10)
 
     local cols = vgui.Create("DPanel", sp:GetCanvas())
@@ -243,13 +275,13 @@ local function startCardSet(sp, title)
         end
     end
 
-    return { left = left, right = right, title = title }
+    return { left = left, right = right, cols = cols, title = title }
 end
 
 local function contentTarget(parent)
-    local cs = parent.cardSet
+    local cs = ensureCardSet(parent)
     if cs then
-        if not cs.current then startCard(parent, cs.title) end
+        if not IsValid(cs.current) then startCard(parent, cs.title) end
         return cs.current
     end
     if parent.GetCanvas then return parent:GetCanvas() end
@@ -370,39 +402,548 @@ local function addKeyBinder(parent, label, cvar, modeCvar)
     return NW.indexMenuControl(parent, row, label, cvar, modeCvar and (modeCvar .. " toggle hold") or nil)
 end
 
+local function attachGearChild(parent, childRow, kind, colorCvars)
+    if parent.isFavorites then return end
+    local cs = parent.cardSet
+    local card = cs and cs.current
+    if not IsValid(card) then return end
+    card.controlCount = (card.controlCount or 0) + 1
+    if not cvarOn("cl_nw_ui_nl_compact") then return end
+
+    local owner
+    if card.isMultiToggle then
+        if kind == "toggle" then return end
+        owner = card.lastToggle
+    else
+        owner = card.leadToggle
+    end
+    if not IsValid(owner) or owner == childRow then return end
+
+    owner.gearChildren = owner.gearChildren or {}
+    owner.gearChildren[#owner.gearChildren + 1] = childRow
+    childRow.isGearChild = true
+
+    local oldPaintOver = childRow.PaintOver
+    childRow.PaintOver = function(self, w, h)
+        surface.SetDrawColor(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 120)
+        surface.DrawRect(2, 3, 2, math.max(4, h - 6))
+        if oldPaintOver then oldPaintOver(self, w, h) end
+    end
+
+    childRow.nwExpandOwner = function()
+        if IsValid(owner) and owner.SetGearExpanded then
+            owner:SetGearExpanded(true)
+        end
+    end
+
+    if not IsValid(owner.gearBtn) then
+        local gbtn = vgui.Create("DButton", owner)
+        gbtn:SetText("")
+        gbtn:SetSize(22, 22)
+        owner.gearBtn = gbtn
+        gbtn.Paint = function(self, w, h)
+            local open = owner.gearExpanded == true
+            local hov = self:IsHovered()
+            local ac = NW.skin.accent
+            if open or hov then
+                draw.RoundedBox(4, 0, 0, w, h, open and Color(ac.r, ac.g, ac.b, 48) or NW.skin.rowHov)
+            end
+            if gearMat and (not gearMat.IsError or not gearMat:IsError()) then
+                surface.SetMaterial(gearMat)
+                local c = open and ac or (hov and NW.skin.text or NW.skin.dim)
+                surface.SetDrawColor(c.r, c.g, c.b, 235)
+                surface.DrawTexturedRect(4, 4, 14, 14)
+            else
+                draw.SimpleText("⚙", "nw_ui_small", w / 2, h / 2, open and ac or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+        end
+        gbtn.DoClick = function()
+            owner:SetGearExpanded(not owner.gearExpanded)
+        end
+    end
+
+    if colorCvars and not IsValid(owner.colorBtn) then
+        local cbtn = vgui.Create("DButton", owner)
+        cbtn:SetText("")
+        cbtn:SetSize(16, 16)
+        owner.colorBtn = cbtn
+        cbtn.Paint = function(self, w, h)
+            local col = Color(cvarInt(colorCvars[1], 255), cvarInt(colorCvars[2], 0), cvarInt(colorCvars[3], 0))
+            draw.RoundedBox(4, 0, 0, w, h, self:IsHovered() and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(3, 1, 1, w - 2, h - 2, col)
+        end
+        cbtn.DoClick = function()
+            owner:SetGearExpanded(not owner.gearExpanded)
+        end
+    end
+
+    childRow:SetVisible(owner.gearExpanded == true)
+    if owner.UpdateInlineLayout then owner:UpdateInlineLayout(owner:GetWide(), owner:GetTall()) end
+end
+
+local function drawBindKeycapIcon(x, y, col, filled)
+    if not (draw and draw.RoundedBox and surface and surface.SetDrawColor and surface.DrawRect) then return end
+    draw.RoundedBox(3, x, y + 2, 16, 12, Color(col.r, col.g, col.b, filled and 220 or 115))
+    draw.RoundedBox(2, x + 1, y + 3, 14, 10, filled and Color(col.r, col.g, col.b, 55) or NW.skin.row)
+    surface.SetDrawColor(col.r, col.g, col.b, filled and 245 or 190)
+    surface.DrawRect(x + 3, y + 5, 2, 2)
+    surface.DrawRect(x + 7, y + 5, 2, 2)
+    surface.DrawRect(x + 11, y + 5, 2, 2)
+    surface.DrawRect(x + 5, y + 9, 6, 2)
+end
+
+local function closeBindPopup()
+    if IsValid(NW.ActiveBindPopup) then
+        NW.ActiveBindPopup:Remove()
+        NW.ActiveBindPopup = nil
+    end
+end
+NW.closeBindPopup = closeBindPopup
+
+function NW.openBindPopup(anchor, spec)
+    if not (spec and spec.cvar and NW.addCustomBind and NW.getCustomBindsFor) then return end
+    local cvar = spec.cvar
+    if IsValid(NW.ActiveBindPopup) and NW.ActiveBindPopup.bindCvar == cvar then
+        closeBindPopup()
+        return
+    end
+    closeBindPopup()
+
+    local list = NW.getCustomBindsFor(cvar)
+    if #list == 0 then
+        NW.addCustomBind(spec)
+    end
+
+    local pw = 290
+    local ax, ay = math.floor(ScrW() * 0.5 - pw * 0.5), math.floor(ScrH() * 0.5 - 120)
+    if IsValid(anchor) and anchor.LocalToScreen then
+        local sx, sy = anchor:LocalToScreen(anchor:GetWide(), 0)
+        if type(sx) == "number" and type(sy) == "number" then
+            ax = math.Clamp(sx + 8, 8, math.max(8, ScrW() - pw - 8))
+            ay = math.Clamp(sy - 12, 8, math.max(8, ScrH() - 320))
+        end
+    end
+
+    local win = vgui.Create("DFrame")
+    NW.ActiveBindPopup = win
+    win.bindCvar = cvar
+    win.openedAt = CurTime and CurTime() or 0
+    win:SetPos(ax, ay)
+    win:SetSize(pw, 160)
+    win:SetTitle("")
+    win:ShowCloseButton(false)
+    win:SetDraggable(false)
+    win:DockPadding(8, 36, 8, 8)
+    win:MakePopup()
+
+    win.OnRemove = function()
+        if NW.skin.listening and win.trapping then NW.skin.listening = false end
+        if NW.pruneEmptyCustomBinds then NW.pruneEmptyCustomBinds(cvar) end
+        if NW.ActiveBindPopup == win then NW.ActiveBindPopup = nil end
+    end
+
+    win.Paint = function(self, w, h)
+        local ac = NW.skin.accent
+        draw.RoundedBox(NW.skin.r + 3, 0, 0, w, h, ac)
+        draw.RoundedBox(NW.skin.r + 3, 1, 1, w - 2, h - 2, NW.skin.bg)
+        surface.SetDrawColor(NW.skin.line)
+        surface.DrawRect(8, 32, w - 16, 1)
+        _G.draw.SimpleText(NW.L(spec.label or cvar), "nw_ui_small", 12, 16, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+
+    local addBtn = vgui.Create("DButton", win)
+    addBtn:SetText("")
+    addBtn:SetSize(78, 20)
+    addBtn:SetPos(pw - 106, 6)
+    addBtn.Paint = function(self, w, h)
+        local ac = NW.skin.accent
+        draw.RoundedBox(4, 0, 0, w, h, self:IsHovered() and ac or NW.skin.line)
+        draw.RoundedBox(3, 1, 1, w - 2, h - 2, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
+        _G.draw.SimpleText("+ " .. NW.L("Add bind"), "nw_ui_cat", w / 2, h / 2, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+
+    local closeBtn = vgui.Create("DButton", win)
+    closeBtn:SetText("")
+    closeBtn:SetSize(20, 20)
+    closeBtn:SetPos(pw - 24, 6)
+    closeBtn.Paint = function(self, w, h)
+        draw.RoundedBox(4, 0, 0, w, h, self:IsHovered() and NW.skin.off or NW.skin.row)
+        _G.draw.SimpleText("×", "nw_ui_small", w / 2, h / 2 - 1, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+    end
+    closeBtn.DoClick = function() closeBindPopup() end
+
+    local body = vgui.Create("DScrollPanel", win)
+    body:Dock(FILL)
+    slimScroll(body)
+
+    local function keyTitle(k)
+        if not k or k <= 0 then return NW.L("No key") end
+        return string.upper(input.GetKeyName(k) or "?")
+    end
+
+    local function rebuild()
+        body:Clear()
+        local binds = NW.getCustomBindsFor(cvar)
+        local cardH = (spec.kind == "slider") and 126 or 110
+        local totalH = math.Clamp(44 + math.max(1, #binds) * (cardH + 6), 140, math.min(460, ScrH() - 32))
+        win:SetSize(pw, totalH)
+        local wx, wy = win:LocalToScreen(0, 0)
+        if wy + totalH > ScrH() - 8 then
+            win:SetPos(wx, math.max(8, ScrH() - totalH - 8))
+        end
+
+        for _, b in ipairs(binds) do
+            local card = vgui.Create("DPanel", body:GetCanvas())
+            card:Dock(TOP)
+            card:DockMargin(0, 0, 0, 6)
+            card:DockPadding(8, 8, 8, 8)
+            card:SetTall(cardH)
+            card.Paint = function(_, cw, ch)
+                draw.RoundedBox(NW.skin.r, 0, 0, cw, ch, NW.skin.line)
+                draw.RoundedBox(NW.skin.r, 1, 1, cw - 2, ch - 2, NW.skin.panel)
+            end
+
+            local r1 = vgui.Create("DPanel", card)
+            r1:Dock(TOP)
+            r1:SetTall(24)
+            r1:DockMargin(0, 0, 0, 5)
+            r1.Paint = function() end
+
+            local keyBtn = vgui.Create("DButton", r1)
+            keyBtn:SetText("")
+            keyBtn:Dock(FILL)
+            keyBtn:DockMargin(0, 0, 6, 0)
+            keyBtn.trap = false
+            keyBtn.Paint = function(self, kw, kh)
+                local ac = NW.skin.accent
+                draw.RoundedBox(4, 0, 0, kw, kh, (self.trap or self:IsHovered()) and ac or NW.skin.line)
+                draw.RoundedBox(3, 1, 1, kw - 2, kh - 2, NW.skin.row)
+                local txt = self.trap and NW.L("Press a key...") or ("[ " .. keyTitle(b.key) .. " ]")
+                _G.draw.SimpleText(txt, "nw_ui_small", kw / 2, kh / 2, self.trap and NW.skin.text or ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            keyBtn.DoClick = function(self)
+                if self.trap or not (input and input.StartKeyTrapping) then return end
+                self.trap = true
+                win.trapping = true
+                NW.skin.listening = true
+                input.StartKeyTrapping()
+            end
+            keyBtn.Think = function(self)
+                if not (self.trap and input and input.IsKeyTrapping and input.IsKeyTrapping()) then return end
+                local k = input.CheckKeyTrapping()
+                if not k then return end
+                self.trap = false
+                win.trapping = false
+                NW.skin.listening = false
+                if k == KEY_ESCAPE then return end
+                if k == KEY_BACKSPACE or k == KEY_DELETE then k = 0 end
+                NW.updateCustomBind(b.id, { key = k })
+            end
+
+            local delBtn = vgui.Create("DButton", r1)
+            delBtn:SetText("")
+            delBtn:Dock(RIGHT)
+            delBtn:SetWide(24)
+            delBtn.Paint = function(self, dw, dh)
+                draw.RoundedBox(4, 0, 0, dw, dh, self:IsHovered() and NW.skin.off or NW.skin.row)
+                _G.draw.SimpleText("×", "nw_ui_small", dw / 2, dh / 2 - 1, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            delBtn.DoClick = function()
+                NW.removeCustomBind(b.id)
+                if #NW.getCustomBindsFor(cvar) == 0 then
+                    closeBindPopup()
+                else
+                    rebuild()
+                end
+            end
+
+            local r2 = vgui.Create("DPanel", card)
+            r2:Dock(TOP)
+            r2:SetTall(22)
+            r2:DockMargin(0, 0, 0, 5)
+            r2.Paint = function(_, mw, mh)
+                _G.draw.SimpleText(NW.L("Mode"), "nw_ui_small", 2, mh / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+
+            local mHold = vgui.Create("DButton", r2)
+            mHold:SetText("")
+            mHold:Dock(RIGHT)
+            mHold:SetWide(68)
+            mHold.Paint = function(self, bw, bh)
+                local active = tonumber(b.mode) == 1
+                local ac = NW.skin.accent
+                draw.RoundedBox(4, 0, 0, bw, bh, active and ac or NW.skin.line)
+                draw.RoundedBox(3, 1, 1, bw - 2, bh - 2, active and Color(ac.r, ac.g, ac.b, 48) or NW.skin.row)
+                _G.draw.SimpleText(NW.L("Hold"), "nw_ui_cat", bw / 2, bh / 2, active and NW.skin.text or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            mHold.DoClick = function() NW.updateCustomBind(b.id, { mode = 1 }) end
+
+            local mTog = vgui.Create("DButton", r2)
+            mTog:SetText("")
+            mTog:Dock(RIGHT)
+            mTog:DockMargin(0, 0, 4, 0)
+            mTog:SetWide(68)
+            mTog.Paint = function(self, bw, bh)
+                local active = tonumber(b.mode) ~= 1
+                local ac = NW.skin.accent
+                draw.RoundedBox(4, 0, 0, bw, bh, active and ac or NW.skin.line)
+                draw.RoundedBox(3, 1, 1, bw - 2, bh - 2, active and Color(ac.r, ac.g, ac.b, 48) or NW.skin.row)
+                _G.draw.SimpleText(NW.L("Toggle"), "nw_ui_cat", bw / 2, bh / 2, active and NW.skin.text or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            mTog.DoClick = function() NW.updateCustomBind(b.id, { mode = 0 }) end
+
+            local r3 = vgui.Create("DPanel", card)
+            r3:Dock(TOP)
+            r3:SetTall(spec.kind == "slider" and 34 or 22)
+            r3:DockMargin(0, 0, 0, 5)
+            if spec.kind == "slider" then
+                local smin, smax, sdec = spec.min or 0, spec.max or 100, spec.dec or 0
+                r3:SetCursor("hand")
+                local function applyBindSlider(self)
+                    local mx = self:LocalCursorPos()
+                    local frac = math.Clamp((mx - 4) / math.max(1, self:GetWide() - 8), 0, 1)
+                    local v = math.Round(smin + (smax - smin) * frac, sdec)
+                    NW.updateCustomBind(b.id, { value = v })
+                end
+                r3.OnMousePressed = function(self, code)
+                    if code ~= MOUSE_LEFT then return end
+                    self.dragging = true
+                    self:MouseCapture(true)
+                    applyBindSlider(self)
+                end
+                r3.OnMouseReleased = function(self)
+                    self.dragging = false
+                    self:MouseCapture(false)
+                end
+                r3.Think = function(self) if self.dragging then applyBindSlider(self) end end
+                r3.Paint = function(_, sw, sh)
+                    local val = tonumber(b.value) or smin
+                    local frac = math.Clamp((val - smin) / math.max(0.0001, smax - smin), 0, 1)
+                    local txt = sdec > 0 and string.format("%." .. sdec .. "f", val) or tostring(math.Round(val))
+                    _G.draw.SimpleText(NW.L("New value"), "nw_ui_small", 2, 8, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    _G.draw.SimpleText(txt, "nw_ui_small", sw - 2, 8, NW.skin.accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+                    draw.RoundedBox(2, 4, sh - 9, sw - 8, 4, NW.skin.line)
+                    draw.RoundedBox(2, 4, sh - 9, math.max(4, (sw - 8) * frac), 4, NW.skin.accent)
+                end
+            elseif spec.kind == "combo" and spec.options then
+                r3.Paint = function(_, bw, bh)
+                    _G.draw.SimpleText(NW.L("New value"), "nw_ui_small", 2, bh / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                end
+                local cbtn = vgui.Create("DButton", r3)
+                cbtn:SetText("")
+                cbtn:Dock(RIGHT)
+                cbtn:SetWide(140)
+                cbtn.Paint = function(self, cw, ch)
+                    draw.RoundedBox(4, 0, 0, cw, ch, self:IsHovered() and NW.skin.accent or NW.skin.line)
+                    draw.RoundedBox(3, 1, 1, cw - 2, ch - 2, NW.skin.row)
+                    local off = spec.valueOffset or 0
+                    local idx = math.Clamp((tonumber(b.value) or off) - off, 0, #spec.options - 1) + 1
+                    _G.draw.SimpleText(NW.L(spec.options[idx] or ""), "nw_ui_cat", cw / 2, ch / 2, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
+                cbtn.DoClick = function()
+                    local off = spec.valueOffset or 0
+                    local cur = math.Clamp((tonumber(b.value) or off) - off, 0, #spec.options - 1)
+                    local nxt = (cur + 1) % #spec.options + off
+                    NW.updateCustomBind(b.id, { value = nxt })
+                end
+            else
+                r3.Paint = function(_, bw, bh)
+                    _G.draw.SimpleText(NW.L("New value"), "nw_ui_small", 2, bh / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                end
+                local vOff = vgui.Create("DButton", r3)
+                vOff:SetText("")
+                vOff:Dock(RIGHT)
+                vOff:SetWide(68)
+                vOff.Paint = function(_, bw, bh)
+                    local active = tonumber(b.value) == 0
+                    local col = active and NW.skin.off or NW.skin.line
+                    draw.RoundedBox(4, 0, 0, bw, bh, col)
+                    draw.RoundedBox(3, 1, 1, bw - 2, bh - 2, active and Color(NW.skin.off.r, NW.skin.off.g, NW.skin.off.b, 48) or NW.skin.row)
+                    _G.draw.SimpleText(NW.L("Disabled"), "nw_ui_cat", bw / 2, bh / 2, active and NW.skin.text or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
+                vOff.DoClick = function() NW.updateCustomBind(b.id, { value = 0 }) end
+
+                local vOn = vgui.Create("DButton", r3)
+                vOn:SetText("")
+                vOn:Dock(RIGHT)
+                vOn:DockMargin(0, 0, 4, 0)
+                vOn:SetWide(68)
+                vOn.Paint = function(_, bw, bh)
+                    local active = tonumber(b.value) ~= 0
+                    local col = active and NW.skin.on or NW.skin.line
+                    draw.RoundedBox(4, 0, 0, bw, bh, col)
+                    draw.RoundedBox(3, 1, 1, bw - 2, bh - 2, active and Color(NW.skin.on.r, NW.skin.on.g, NW.skin.on.b, 48) or NW.skin.row)
+                    _G.draw.SimpleText(NW.L("Enabled"), "nw_ui_cat", bw / 2, bh / 2, active and NW.skin.text or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
+                vOn.DoClick = function() NW.updateCustomBind(b.id, { value = 1 }) end
+            end
+
+            local r4 = vgui.Create("DButton", card)
+            r4:SetText("")
+            r4:Dock(TOP)
+            r4:SetTall(20)
+            r4.Paint = function(self, sw, sh)
+                local shown = b.show ~= false
+                _G.draw.SimpleText(NW.L("Show in Binds"), "nw_ui_small", 2, sh / 2, shown and NW.skin.text or NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                local ac = shown and NW.skin.accent or NW.skin.line
+                draw.RoundedBox(7, sw - 32, 3, 28, 14, ac)
+                draw.RoundedBox(5, sw - (shown and 16 or 30), 5, 10, 10, shown and color_white or NW.skin.dim)
+            end
+            r4.DoClick = function() NW.updateCustomBind(b.id, { show = (b.show == false) }) end
+        end
+    end
+
+    addBtn.DoClick = function()
+        NW.addCustomBind(spec)
+        rebuild()
+    end
+
+    win.Think = function(self)
+        if not IsValid(NW.MainFrame) then
+            closeBindPopup()
+            return
+        end
+        local now = CurTime and CurTime() or 0
+        if now - (self.openedAt or 0) > 0.2 and not self.trapping and not NW.skin.listening
+            and input and input.IsMouseDown and input.IsMouseDown(MOUSE_LEFT)
+            and vgui and vgui.GetHoveredPanel then
+            local hp = vgui.GetHoveredPanel()
+            if IsValid(hp) and hp ~= self and (not hp.HasParent or not hp:HasParent(self)) then
+                closeBindPopup()
+            end
+        end
+    end
+
+    rebuild()
+end
+
+local function attachInlineBindButton(row, spec)
+    if not (spec and spec.cvar and spec.cvar ~= "" and NW.addCustomBind) then return end
+    local btn = vgui.Create("DButton", row)
+    btn:SetText("")
+    btn:SetSize(20, 16)
+    row.bindBtn = btn
+    btn.Paint = function(self, w, h)
+        local hasBind = NW.hasCustomBind and NW.hasCustomBind(spec.cvar)
+        local hov = self:IsHovered() or (row.IsHovered and row:IsHovered())
+        if not hasBind and not hov then return end
+        local ac = NW.skin.accent
+        local col = hasBind and ac or (self:IsHovered() and NW.skin.text or NW.skin.dim)
+        drawBindKeycapIcon(2, 0, col, hasBind)
+    end
+    btn.DoClick = function()
+        NW.openBindPopup(btn, spec)
+    end
+    return btn
+end
+
 local function addToggle(parent, label, cvar, exclusive)
     if cvar and not parent.isFavorites then
         NW.favoriteSpecs[cvar] = { kind = "toggle", label = label, cvar = cvar, exclusive = exclusive }
     end
-    local row = vgui.Create("DButton", contentTarget(parent))
+    local host = contentTarget(parent)
+    local card = parent.cardSet and parent.cardSet.current
+    local isFirstInCard = IsValid(card) and (card.controlCount or 0) == 0
+
+    local row = vgui.Create("DButton", host)
     row:SetText("")
     row:Dock(TOP)
     row:DockMargin(0, 3, 8, 0)
     row:SetTall(34)
     row.anim  = cvarOn(cvar) and 1 or 0
     row.hover = 0
+    row.gearExpanded = (cvar and NW.openGears[cvar] == true) or false
+
+    function row:UpdateInlineLayout(w, h)
+        if w <= 10 then return end
+        local rx = w - 12 - 34 - 6
+        if IsValid(self.gearBtn) then
+            self.gearBtn:SetPos(rx - 22, math.floor((h - 22) * 0.5))
+            rx = rx - 26
+        end
+        if IsValid(self.colorBtn) then
+            self.colorBtn:SetPos(rx - 16, math.floor((h - 16) * 0.5))
+            rx = rx - 20
+        end
+        if IsValid(self.bindBtn) then
+            self.bindBtn:SetPos(rx - 20, math.floor((h - 16) * 0.5))
+        end
+    end
+
+    function row:PerformLayout(w, h)
+        self:UpdateInlineLayout(w, h)
+    end
+
+    function row:SetGearExpanded(state)
+        self.gearExpanded = (state == true)
+        if cvar then NW.openGears[cvar] = self.gearExpanded or nil end
+        for _, ch in ipairs(self.gearChildren or {}) do
+            if IsValid(ch) then ch:SetVisible(self.gearExpanded) end
+        end
+        if IsValid(card) then
+            card:InvalidateLayout(true)
+            if IsValid(card.parentCol) then card.parentCol:InvalidateLayout(true) end
+            if IsValid(card.parentCols) then card.parentCols:InvalidateLayout(true) end
+            if IsValid(card.parentScroll) then
+                card.parentScroll:InvalidateLayout(true)
+            end
+        end
+    end
 
     function row:Paint(w, h)
         local on = cvarOn(cvar)
         self.anim  = Lerp(FrameTime() * 14, self.anim, on and 1 or 0)
         self.hover = Lerp(FrameTime() * 12, self.hover, self:IsHovered() and 1 or 0)
 
-        if self.hover > 0.02 then draw.RoundedBox(NW.skin.r, 0, 0, w, h, ColorAlpha(NW.skin.rowHov, 170 * self.hover)) end
-        drawLabel(label, w - 78, h / 2, nil, 22)
-        local nsw, nsh = 32, 16
-        local nsx, nsy = w - nsw - 12, (h - nsh) / 2
-        draw.RoundedBox(nsh / 2, nsx, nsy, nsw, nsh, LerpColor(self.anim, NW.skin.line, NW.skin.accent))
-        draw.RoundedBox((nsh - 2) / 2, nsx + 1, nsy + 1, nsw - 2, nsh - 2, LerpColor(self.anim, NW.skin.row, NW.skin.accent))
-        local kd = nsh - 6
-        draw.RoundedBox(kd / 2, nsx + 3 + self.anim * (nsw - kd - 6), nsy + 3, kd, kd, LerpColor(self.anim, NW.skin.dim, color_white))
+        if self.hover > 0.02 or self.gearExpanded then
+            local bgCol = self.gearExpanded and Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 22)
+                or ColorAlpha(NW.skin.rowHov, 170 * self.hover)
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, bgCol)
+        end
+        local rightPad = 56
+        if IsValid(self.gearBtn) then rightPad = rightPad + 26 end
+        if IsValid(self.colorBtn) then rightPad = rightPad + 20 end
+        if IsValid(self.bindBtn) then rightPad = rightPad + 24 end
+        drawLabel(label, math.max(48, w - rightPad - 24), h / 2, on and NW.skin.text or LerpColor(0.35, NW.skin.text, NW.skin.dim), 22)
+
+        local nsw, nsh = 34, 17
+        local nsx, nsy = w - nsw - 12, math.floor((h - nsh) / 2)
+        draw.RoundedBox(9, nsx, nsy, nsw, nsh, LerpColor(self.anim, NW.skin.line, NW.skin.accent))
+        draw.RoundedBox(8, nsx + 1, nsy + 1, nsw - 2, nsh - 2, LerpColor(self.anim, NW.skin.row, Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 220)))
+        local kd = nsh - 5
+        draw.RoundedBox(6, nsx + 3 + self.anim * (nsw - kd - 6), nsy + 2.5, kd, kd, LerpColor(self.anim, NW.skin.dim, color_white))
     end
 
     function row:DoClick()
         local new = not cvarOn(cvar)
         RunConsoleCommand(cvar, new and "1" or "0")
         if new and exclusive then RunConsoleCommand(exclusive, "0") end
+        if NW.playHolidaySound then NW.playHolidaySound(new and "on" or "off") end
     end
+
+    function row:DoRightClick()
+        if self.gearChildren and #self.gearChildren > 0 then
+            self:SetGearExpanded(not self.gearExpanded)
+        elseif cvar and not parent.isFavorites and input and input.StartKeyTrapping and NW.favoriteSpecs[cvar] then
+            NW.openBindPopup(self.bindBtn or self, NW.favoriteSpecs[cvar])
+        end
+    end
+
     attachFavoriteStar(row, cvar, 9)
+    if cvar and not parent.isFavorites then
+        attachInlineBindButton(row, NW.favoriteSpecs[cvar])
+    end
+
+    if IsValid(card) and not parent.isFavorites then
+        if isFirstInCard then
+            card.leadToggle = row
+            card.controlCount = 1
+        else
+            attachGearChild(parent, row, "toggle")
+        end
+        card.lastToggle = row
+    end
+
     if parent.isFavorites then return row end
     return NW.indexMenuControl(parent, row, label, cvar)
 end
@@ -431,6 +972,10 @@ local function addSlider(parent, label, cvar, min, max, dec)
     end
 
     function row:OnMousePressed(code)
+        if code == MOUSE_RIGHT and cvar and not parent.isFavorites and input and input.StartKeyTrapping and NW.favoriteSpecs[cvar] then
+            NW.openBindPopup(self.bindBtn or self, NW.favoriteSpecs[cvar])
+            return
+        end
         if code ~= MOUSE_LEFT then return end
         self.dragging = true
         self:MouseCapture(true)
@@ -446,6 +991,12 @@ local function addSlider(parent, label, cvar, min, max, dec)
         if self.dragging then apply(self) end
     end
 
+    function row:PerformLayout(w, h)
+        if IsValid(self.bindBtn) and w > 40 then
+            self.bindBtn:SetPos(w - 66, 5)
+        end
+    end
+
     function row:Paint(w, h)
         local val = self.dragging and self.last or cvarFloat(cvar, min)
         local frac = math.Clamp((val - min) / (max - min), 0, 1)
@@ -453,7 +1004,11 @@ local function addSlider(parent, label, cvar, min, max, dec)
 
         local nshown = dec > 0 and string.format("%." .. dec .. "f", val) or tostring(math.Round(val))
         surface.SetFont("nw_ui_text")
-        drawLabel(label, w - surface.GetTextSize(nshown) - 46, 14, nil, 22)
+        local valW = surface.GetTextSize(nshown)
+        if IsValid(self.bindBtn) then
+            self.bindBtn:SetPos(math.max(24, w - valW - 38), 5)
+        end
+        drawLabel(label, math.max(48, w - valW - 68), 14, nil, 22)
         draw.SimpleText(nshown, "nw_ui_text", w - 12, 7, NW.skin.accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
         local nx, ny, nw = 12, h - 13, w - 24
         draw.RoundedBox(2, nx, ny, nw, 4, NW.skin.line)
@@ -463,14 +1018,18 @@ local function addSlider(parent, label, cvar, min, max, dec)
         draw.RoundedBox(4, kx - 4, ny - 2, 8, 8, color_white)
     end
     attachFavoriteStar(row, cvar, 6)
+    if cvar and not parent.isFavorites then
+        attachInlineBindButton(row, NW.favoriteSpecs[cvar])
+    end
+    attachGearChild(parent, row, "slider")
     if parent.isFavorites then return row end
     return NW.indexMenuControl(parent, row, label, cvar)
 end
 
-local function addCombo(parent, label, cvar, options, valueOffset, values)
+local function addCombo(parent, label, cvar, options, valueOffset)
     valueOffset = valueOffset or 0
     if cvar and not parent.isFavorites then
-        NW.favoriteSpecs[cvar] = { kind = "combo", label = label, cvar = cvar, options = options, valueOffset = valueOffset, values = values }
+        NW.favoriteSpecs[cvar] = { kind = "combo", label = label, cvar = cvar, options = options, valueOffset = valueOffset }
     end
     local row = vgui.Create("DButton", contentTarget(parent))
     row:SetText("")
@@ -479,19 +1038,8 @@ local function addCombo(parent, label, cvar, options, valueOffset, values)
     row:SetTall(34)
 
     local popup
-    local function valueAt(index)
-        return values and values[index + 1] or index + valueOffset
-    end
-
     local function idx()
-        local value = cvarInt(cvar, valueOffset)
-        if values then
-            for index, optionValue in ipairs(values) do
-                if optionValue == value then return index - 1 end
-            end
-            return 0
-        end
-        return math.Clamp(value - valueOffset, 0, #options - 1)
+        return math.Clamp(cvarInt(cvar, valueOffset) - valueOffset, 0, #options - 1)
     end
 
     local function fitText(text, maxW)
@@ -507,11 +1055,21 @@ local function addCombo(parent, label, cvar, options, valueOffset, values)
         return fitted
     end
 
+    function row:PerformLayout(w, h)
+        if IsValid(self.bindBtn) and w > 40 then
+            local bw = math.Clamp(math.floor(w * 0.46), 132, 210)
+            self.bindBtn:SetPos(math.max(24, w - 12 - bw - 24), math.floor((h - 16) * 0.5))
+        end
+    end
+
     function row:Paint(w, h)
         local bw, bh = math.Clamp(math.floor(w * 0.46), 132, 210), 24
         local bx, by = w - 12 - bw, (h - bh) / 2
+        if IsValid(self.bindBtn) then
+            self.bindBtn:SetPos(math.max(24, bx - 24), math.floor((h - 16) * 0.5))
+        end
         local open = IsValid(popup)
-        drawLabel(label, bx - 32, h / 2, nil, 22)
+        drawLabel(label, math.max(48, bx - (IsValid(self.bindBtn) and 54 or 32)), h / 2, nil, 22)
         draw.RoundedBox(NW.skin.r, bx, by, bw, bh, (self:IsHovered() or open) and NW.skin.accent or NW.skin.line)
         draw.RoundedBox(NW.skin.r, bx + 1, by + 1, bw - 2, bh - 2, (self:IsHovered() or open) and NW.skin.rowHov or NW.skin.row)
         local current = NW.L(options[idx() + 1] or "")
@@ -521,7 +1079,7 @@ local function addCombo(parent, label, cvar, options, valueOffset, values)
 
     function row:DoClick()
         if not DermaMenu then
-            RunConsoleCommand(cvar, tostring(valueAt((idx() + 1) % #options)))
+            RunConsoleCommand(cvar, tostring((idx() + 1) % #options + valueOffset))
             return
         end
         local w, h = self:GetWide(), self:GetTall()
@@ -541,7 +1099,8 @@ local function addCombo(parent, label, cvar, options, valueOffset, values)
             local selected = (i == activeIdx)
             local display = NW.L(optName)
             local option = menu:AddOption(display, function()
-                RunConsoleCommand(cvar, tostring(valueAt(i - 1)))
+                RunConsoleCommand(cvar, tostring(i - 1 + valueOffset))
+                if NW.playHolidaySound then NW.playHolidaySound("on") end
             end)
             if option then
                 option:SetText("")
@@ -565,9 +1124,17 @@ local function addCombo(parent, label, cvar, options, valueOffset, values)
     end
 
     function row:DoRightClick()
-        RunConsoleCommand(cvar, tostring(valueAt((idx() - 1) % #options)))
+        if DermaMenu and input and input.StartKeyTrapping and cvar and not parent.isFavorites and NW.favoriteSpecs[cvar] then
+            NW.openBindPopup(self.bindBtn or self, NW.favoriteSpecs[cvar])
+            return
+        end
+        RunConsoleCommand(cvar, tostring((idx() - 1) % #options + valueOffset))
     end
     attachFavoriteStar(row, cvar, 9)
+    if cvar and not parent.isFavorites then
+        attachInlineBindButton(row, NW.favoriteSpecs[cvar])
+    end
+    attachGearChild(parent, row, "combo")
     if parent.isFavorites then return row end
     return NW.indexMenuControl(parent, row, label, cvar, table.concat(options, " ") .. " " .. NW.localizedOptionText(options, "ru"))
 end
@@ -646,57 +1213,56 @@ local function addColorPicker(parent, cr, cg, cb)
         RunConsoleCommand(cg, tostring(col.g))
         RunConsoleCommand(cb, tostring(col.b))
     end
+    attachGearChild(parent, mixer, "color", { cr, cg, cb })
     return NW.indexMenuControl(parent, mixer, "Color", table.concat({cr, cg, cb}, " "))
+end
+
+local function makeSidebarCategory(parent, label)
+    local cat = vgui.Create("DPanel", parent)
+    cat:Dock(TOP)
+    cat:DockMargin(14, 10, 14, 2)
+    cat:SetTall(16)
+    cat:SetMouseInputEnabled(false)
+    cat.Paint = function(self, w, h)
+        draw.SimpleText(label, "nw_ui_cat", 2, h / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    end
+    return cat
 end
 
 local function makeTabButton(parent, text, icon)
     local btn = vgui.Create("DButton", parent)
     btn:SetText("")
     btn:Dock(TOP)
-    btn:DockMargin(10, 0, 10, 4)
-    btn:SetTall(40)
+    btn:DockMargin(10, 0, 10, 3)
+    btn:SetTall(34)
     btn.mat = Material(icon, "smooth")
     btn.act = 0
     btn.active = false
 
     function btn:Paint(w, h)
-        local target = self.active and 1 or (self:IsHovered() and 0.35 or 0)
-        self.act = Lerp(FrameTime() * 12, self.act, target)
+        local target = self.active and 1 or (self:IsHovered() and 0.4 or 0)
+        self.act = Lerp(FrameTime() * 14, self.act, target)
 
-        local ac  = NW.skin.accent
-        local sec = NW.skin.sec or ac
-        local fx  = NW.skin.fx or "minimal"
+        local ac = NW.skin.accent
+        local rad = math.max(NW.skin.r + 1, 6)
 
-        if fx == "minimal" then
-            if self.active or self:IsHovered() then
-                draw.RoundedBox(5, 0, 1, w, h - 2, self.active and NW.skin.rowHov or NW.skin.row)
-            end
-            if self.active then
-                draw.RoundedBox(1, 0, 12, 2, h - 24, ac)
-            end
-            surface.SetMaterial(self.mat)
-            surface.SetDrawColor(self.active and NW.skin.text or NW.skin.dim)
-            surface.DrawTexturedRect(14, h / 2 - 7, 14, 14)
-            draw.SimpleText(text, "nw_ui_tab", 38, h / 2, self.active and NW.skin.text or NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            return
+        if self.active then
+            draw.RoundedBox(rad, 0, 1, w, h - 2, Color(ac.r, ac.g, ac.b, 30))
+            draw.RoundedBox(rad, 1, 2, w - 2, h - 4, NW.skin.rowHov)
+            draw.RoundedBox(2, 0, 7, 3, h - 14, ac)
+        elseif self:IsHovered() then
+            draw.RoundedBox(rad, 0, 1, w, h - 2, NW.skin.row)
         end
 
-        if self.act > 0.01 then
-            local steps = 26
-            local sw = math.ceil(w / steps)
-            for i = 0, steps - 1 do
-                local t = i / steps
-                local a = (1 - t) ^ 2 * 48 * self.act
-                surface.SetDrawColor(ac.r, ac.g, ac.b, a)
-                surface.DrawRect(i * sw, 0, sw, h)
-            end
-            draw.RoundedBox(2, 0, 8, 3, h - 16, Color(ac.r, ac.g, ac.b, self.act * 255))
-
-        end
         surface.SetMaterial(self.mat)
-        surface.SetDrawColor(255, 255, 255, 100 + self.act * 155)
-        surface.DrawTexturedRect(16, h / 2 - 8, 16, 16)
-        draw.SimpleText(text, "nw_ui_tab", 44, h / 2, LerpColor(self.act, NW.skin.dim, NW.skin.text), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        if self.active then
+            surface.SetDrawColor(ac.r, ac.g, ac.b, 255)
+        else
+            local ic = self:IsHovered() and NW.skin.text or NW.skin.dim
+            surface.SetDrawColor(ic.r, ic.g, ic.b, 225)
+        end
+        surface.DrawTexturedRect(12, math.floor(h / 2 - 8), 16, 16)
+        draw.SimpleText(text, "nw_ui_tab", 36, h / 2, self.active and NW.skin.text or (self:IsHovered() and NW.skin.text or NW.skin.dim), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
     return btn
 end
@@ -742,6 +1308,7 @@ end
 
 NW.LerpColor = LerpColor
 NW.startCardSet = startCardSet
+NW.contentTarget = contentTarget
 NW.slimScroll = slimScroll
 NW.makeCard = makeCard
 NW.addHeader = addHeader
@@ -755,6 +1322,7 @@ NW.addTextEntry = addTextEntry
 NW.addTextBox = addTextBox
 NW.addColorPicker = addColorPicker
 NW.makeTabButton = makeTabButton
+NW.makeSidebarCategory = makeSidebarCategory
 NW.iconChart = iconChart
 NW.iconClock = iconClock
 NW.iconPing = iconPing

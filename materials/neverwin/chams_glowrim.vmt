@@ -1,0 +1,13 @@
+"VertexLitGeneric"
+{
+    "$model" "1"
+    "$basetexture" "models/debug/debugwhite"
+    "$bumpmap" "models/shadertest/shader3_normal"
+    "$phong" "1"
+    "$phongexponent" "8"
+    "$phongboost" "6"
+    "$phongfresnelranges" "[0.0 0.25 1.0]"
+    "$rimlight" "1"
+    "$rimlightexponent" "4"
+    "$rimlightboost" "8"
+}
