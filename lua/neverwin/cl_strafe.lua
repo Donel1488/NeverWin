@@ -27,15 +27,17 @@ function NW.strafeCalc(mode, st, viewYaw, lastYaw, vx, vy, keyF, keyS, accelSpee
             if keyF ~= 0 or keyS ~= 0 then
                 local speed = math.sqrt(vx * vx + vy * vy)
                 if speed >= AIR_CAP then
-                    st.flip = not st.flip
                     local velYaw = math.deg(atan2(vy, vx))
-                    local c = math.Clamp((AIR_CAP - (accelSpeed or 0)) / speed, -1, 1)
+                    local uOpt = math.max(0, AIR_CAP - (accelSpeed or 0))
+                    local c = uOpt / speed
+                    if c > 1 then c = 1 elseif c < 0 then c = 0 end
                     local theta = math.deg(math.acos(c))
                     local dir = norm(baseYaw - velYaw)
-                    if math.abs(dir) < 1 then
+                    if math.abs(dir) > 2 then
+                        st.dir = dir > 0 and 1 or -1
+                    elseif st.dir == 0 then
+                        st.flip = not st.flip
                         st.dir = st.flip and 1 or -1
-                    else
-                        st.dir = dir >= 0 and 1 or -1
                     end
                     return relativeMove(viewYaw, velYaw + st.dir * theta)
                 end
@@ -47,7 +49,7 @@ function NW.strafeCalc(mode, st, viewYaw, lastYaw, vx, vy, keyF, keyS, accelSpee
         local sm = st.dir * math.min(10000, math.max(math.abs(diff) * 160, 4500))
         if baseOff ~= 0 then
             local rad = math.rad(baseOff)
-            return -math.sin(rad) * sm, math.cos(rad) * sm
+            return math.sin(rad) * sm, math.cos(rad) * sm
         end
         return 0, sm
     end
@@ -58,16 +60,17 @@ function NW.strafeCalc(mode, st, viewYaw, lastYaw, vx, vy, keyF, keyS, accelSpee
     end
 
     local velYaw = math.deg(atan2(vy, vx))
-    local c = (AIR_CAP - (accelSpeed or 0)) / speed
-    if c > 1 then c = 1 elseif c < -1 then c = -1 end
+    local uOpt = math.max(0, AIR_CAP - (accelSpeed or 0))
+    local c = uOpt / speed
+    if c > 1 then c = 1 elseif c < 0 then c = 0 end
     local theta = math.deg(math.acos(c))
 
     local delta = norm(baseYaw - velYaw)
-    if math.abs(delta) < 0.5 then
+    if math.abs(delta) > 2 then
+        st.dir = delta > 0 and 1 or -1
+    elseif st.dir == 0 then
         st.flip = not st.flip
         st.dir = st.flip and 1 or -1
-    else
-        st.dir = delta >= 0 and 1 or -1
     end
     return relativeMove(viewYaw, velYaw + st.dir * theta)
 end

@@ -3,6 +3,20 @@ local draw = NW.localizedDraw()
 
 NW.changelog = {
     {
+        ver = "2.6", date = "12.2026", title = "2.6 — World & Polish",
+        titleRu = "2.6 — Мир и улучшения",
+        items = {
+            "Removed the standalone Binds tab, Double jump and custom skybox text entry: inline keybind popups work directly on every control, Bind list widget moved to Misc > HUD, and global binds moved to Settings > Shape.",
+            "Replaced the skybox renderer with a seamless 6-face textured cubemap engine (World > Skybox): 5 bundled HD skyboxes (Pink Sunset, Purple Nebula, Midnight Clouds, Aurora Night, Crimson Dusk), 3 HL2 Source skyboxes, brightness/tint/rotation controls, Sun & Moon glow, stars, meteors, and auto-matched horizon fog.",
+            "Reworked Night mode into true World & Prop Modulation (World > Night): darkens and tints map materials and props directly without dulling the skybox, chams, tracers, or HUD, plus Asus Props opacity control and clean restoration on disable or Panic.",
+            "Added an On-screen Event Log (Misc > HUD): sliding notification pills for hits, kills, misses, damage taken, and keybind toggles with customizable corner/center presets, free mouse dragging while the menu is open, type badges, lifetime bars, and rapid-event coalescing.",
+            "Fixed Scope Overlay across CS:GO, TFA, M9K, CW2, ArcCW, ARC9 and CS:S sniper bases (hiding SWEP scope overlays, crosshairs and screen overlays), added 8 new ESP fonts (Small Pixel, Pixel Tahoma, Consolas, Segoe UI, Courier New, Lucida Console, Trebuchet MS, Calibri), and capped all dropdown menus to 10 visible items with a styled scrollbar.",
+            "Added Backtrack & Backtrack Chams (Rage > Aimbot & ESP > Chams) with 50–200ms position history, server lag-compensation hit validation and pooled ghost chams trails (Last tick / All ticks gradient / Best tick), plus a Neverwin rework of Damage Direction Arrows (curved tapered arc, chevron, glow outline, damage readout and impact kick) and Flash on Hit (Neverwin Vignette, Healthshot Glow bloom, Crosshair Pulse and kill FOV kick).",
+            "Redesigned 3D ESP Preview (ESP > Preview) in Neverwin / Fatality studio style: 3D floor pedestal, 3-point rim lighting, held weapon model, Stand / Aim / Crouch poses, Visible / Wall toggle, interactive hover and click toggling, plus live Backtrack, Overlay Glow and XQZ Chams previews.",
+            "Improved hit feedback reliability (Flash on hit, Hitsounds, Hit markers and Event Log), streamlined core modules across the addon, and introduced ultra-compact NW2: config share codes (4x–10x shorter with full NW1: backward compatibility).",
+        },
+    },
+    {
         ver = "2.5W", date = "01.12.2026", title = "2.5W — New Year",
         titleRu = "2.5W — Новый год",
         items = {
@@ -158,6 +172,16 @@ NW.changelog = {
 }
 
 NW.changelogRu = {
+    ["2.6"] = {
+        "Убрана отдельная вкладка Бинды, Double jump и текстовое поле имени неба: встроенные бинды работают прямо на каждом элементе меню, виджет списка биндов перенесён в Разное → HUD, а общие клавиши — в Настройки → Форма.",
+        "Переработан скайбокс на бесшовный 6-гранный текстурный кубмап (Мир → Небо): 5 встроенных HD-скаев (Розовый закат, Фиолетовая туманность, Полуночные облака, Северное сияние, Багровые сумерки), 3 неба HL2, яркость, оттенок, вращение, свечение солнца/луны, звёзды, метеоры и автоподбор тумана под горизонт.",
+        "Ночной режим переработан в настоящую модуляцию мира и пропов (Мир → Ночь): напрямую затемняет и тонирует текстуры карты и пропов без затемнения неба, чамсов, трассеров и HUD, добавлена прозрачность пропов (Asus) и чистое восстановление при отключении или Панике.",
+        "Добавлен экранный лог событий (Разное → HUD): выезжающие плашки для попаданий, убийств, промахов, полученного урона и срабатывания биндов с выбором угла/центра экрана и перетаскиванием мышкой при открытом меню, бейджами, полосой таймера и склейкой частых событий.",
+        "Исправлен Scope Overlay для всех баз оружия в GMod (CS:GO, TFA, M9K, CW2, ArcCW, ARC9, CS:S — скрывает встроенный чёрный круг, прицел и экранные эффекты), добавлены 8 новых шрифтов для ESP (включая Small Pixel и Pixel Tahoma) и скроллбар в выпадающих списках с ограничением до 10 видимых строк.",
+        "Добавлены Бэктрек и Чамсы бэктрека (Rage → Aimbot и ESP → Чамсы) с историей позиций 50–200 мс, серверным засчётом попаданий по прошлым тикам и оптимизированным шлейфом моделей (Последний тик / Все тики / Лучший тик), а также переработаны в стиле Neverwin индикаторы полученного урона (изогнутая дуга, шеврон, свечение и отдача) и вспышка при попадании (Виньетка, Healthshot Glow, импульс прицела и толчок FOV).",
+        "Полностью переработан 3D ESP Preview (ESP → Предпросмотр) в студийном стиле Neverwin / Fatality: 3D-подиум, трёхточечная подсветка, модель оружия в руках, позы Стоя / Прицел / Присед, переключатель Видим / За стеной, интерактивное наведение и клики по элементам, а также живой показ Бэктрека, Overlay-свечения и XQZ Chams.",
+        "Повышена надёжность срабатывания индикации попаданий (Flash on hit, Hitsound, хитмаркеры и лог событий), оптимизирован код модулей и добавлен сверхкомпактный формат кодов конфига NW2: (в 4–10 раз короче с полной совместимостью со старыми NW1: кодами).",
+    },
     ["2.5W"] = {
         "Меню переработано в студийном макете: полноразмерный левый сайдбар с категориями, карточкой профиля и чистым логотипом без обводки, верхняя панель с поиском и сохранением конфига в один клик, капсульные подвкладки, раскрытая по умолчанию карточка Aimbot (с прямым доступом к радиусу FOV и плавности), фирменная тема Neverwin (#7) и компактные строки с шестерёнкой ⚙ и палитрой прямо на переключателях (Настройки → Форма).",
         "Добавлен режим спидометра «Парящий график» (Разное → HUD): безрамочный центральный индикатор скорости с плавной окраской разгона, предскоростью (pre), растворяющимся по краям графиком, метками прыжков, клавишами WASD и живым Strafe Sync %.",

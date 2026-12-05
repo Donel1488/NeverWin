@@ -918,6 +918,99 @@ New value|Новое значение
 Enabled|Включено
 Disabled|Выключено
 Show in Binds|Показывать в списке
+World modulation|Модуляция мира
+Custom world color|Свой цвет мира
+Props & Asus|Пропы и Asus
+Prop opacity / Asus (%)|Прозрачность пропов / Asus (%)
+Custom prop color|Свой цвет пропов
+Skybox preset|Пресет неба
+Pink Sunset|Розовый закат
+Midnight Clouds|Полуночные облака
+Aurora Night|Северное сияние
+Crimson Dusk|Багровые сумерки
+HL2 Clear Sky|Ясное небо HL2
+HL2 Overcast|Пасмурное небо HL2
+HL2 Borealis|Арктика HL2 (Borealis)
+Sky brightness (%)|Яркость неба (%)
+Sky tint|Оттенок неба
+Atmosphere & stars|Атмосфера и звёзды
+Sun / Moon glow|Свечение солнца / луны
+Sun pitch (deg)|Высота солнца (°)
+Sun yaw (deg)|Азимут солнца (°)
+Auto-match fog to sky|Подбирать туман под небо
+Event logs|Экранные логи событий
+On-screen event log|Экранный лог событий
+Log hits & kills|Записывать попадания и убийства
+Log keybind toggles|Записывать переключения биндов
+Log lifetime (sec)|Длительность показа лога (с)
+Max log entries|Максимум записей в логе
+Small Pixel|Мелкий пиксельный (Small Pixel)
+Pixel (Tahoma)|Пиксельный (Tahoma)
+Segoe UI|Segoe UI
+Consolas|Consolas
+Courier New|Courier New
+Lucida Console|Lucida Console
+Trebuchet MS|Trebuchet MS
+Calibri|Calibri
+Event log position|Позиция лога событий
+Top center|Сверху по центру
+Custom (drag)|Своя (перетаскивание)
+Event log (drag to move)|Лог событий (перетащите мышкой)
+Backtrack|Бэктрек
+Backtrack window (ms)|Окно бэктрека (мс)
+Backtrack chams|Чамсы бэктрека
+Backtrack style|Стиль бэктрека
+Last tick|Последний тик
+All ticks|Все тики (шлейф)
+Best tick|Лучший тик
+Backtrack material|Материал бэктрека
+Backtrack opacity (%)|Прозрачность бэктрека (%)
+Backtrack through walls|Бэктрек сквозь стены
+Backtrack gradient|Градиент бэктрека
+Backtrack rainbow|Радужный бэктрек
+Backtrack primary color|Основной цвет бэктрека
+Backtrack secondary color|Второй цвет бэктрека
+Flash on hit|Вспышка при попадании (Neverwin)
+Flash style|Стиль вспышки
+Neverwin Vignette|Виньетка Neverwin
+Healthshot Glow|Свечение Healthshot
+Crosshair Pulse|Импульс прицела
+Flash duration (sec)|Длительность вспышки (с)
+Flash intensity (%)|Интенсивность вспышки (%)
+Kill FOV kick|Толчок FOV при убийстве
+Custom flash color|Свой цвет вспышки
+Preview hit flash|Проверить вспышку
+Arrow style|Стиль стрелок
+Neverwin Arc|Дуга Neverwin
+Chevron|Шеврон
+Arc + Chevron|Дуга + шеврон
+Glow & outline|Свечение и обводка
+Show damage number|Показывать число урона
+Smooth pulse & kick|Плавная пульсация и отдача
+Preview damage arrow|Проверить индикатор урона
+Spectators|Зрители
+nobody is watching you|никто не наблюдает
+Air time|Время в воздухе
+Max speed|Макс. скорость
+Strafe sync|Синхр. стрейфов
+Takeoff speed|Скорость взлёта
+kills in a row|убийств подряд
+1st person|1-е лицо
+3rd person|3-е лицо
+free cam|свободная камера
+fixed|фикс. камера
+spectating|наблюдает
+ESP PREVIEW|ПРЕДПРОСМОТР 3D ESP
+Custom model path...|Свой путь к модели...
+Enter model path (.mdl)|Введите путь к модели (.mdl)
+STAND|СТОЯ
+AIM|ПРИЦЕЛ
+CROUCH|СИДЯ
+VIS|ВИДИМ
+WALL|СТЕНА
+EDIT|РЕДАКТ
+Click to toggle|Клик — переключить
+Double-click to reset view|Двойной клик — сброс камеры
 ]=]
 for line in string.gmatch(catalog, "[^\n]+") do
     local key, value = string.match(line, "^(.-)|(.*)$")

@@ -24,7 +24,7 @@ end
 
 if SERVER then
     hook.Add("Initialize", "nw_restore_server_preferences", function()
-        migratePreferences({"nw_sv_access", "nw_sv_enabled", "nw_sv_doubletap_recharge", "nw_sv_rage_bhop"},
+        migratePreferences({"nw_sv_access", "nw_sv_enabled", "nw_sv_doubletap_recharge", "nw_sv_rage_bhop", "nw_sv_backtrack"},
             "server", "nw_server_preferences.dat")
     end)
     return

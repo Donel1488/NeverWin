@@ -12,39 +12,63 @@ local BLOOM_PRESETS = {
 local function applyBloomPreset(idx)
     local p = BLOOM_PRESETS[idx]
     if not p then return end
-    RunConsoleCommand("cl_nw_world_bloom_darken", tostring(p.darken))
-    RunConsoleCommand("cl_nw_world_bloom_mul",    tostring(p.mul))
-    RunConsoleCommand("cl_nw_world_bloom_sizex",  tostring(p.sizex))
-    RunConsoleCommand("cl_nw_world_bloom_sizey",  tostring(p.sizey))
-    RunConsoleCommand("cl_nw_world_bloom_passes", tostring(p.passes))
-    RunConsoleCommand("cl_nw_world_bloom_colmul", tostring(p.colmul))
-    RunConsoleCommand("cl_nw_world_bloom_r",      tostring(p.r))
-    RunConsoleCommand("cl_nw_world_bloom_g",      tostring(p.g))
-    RunConsoleCommand("cl_nw_world_bloom_b",      tostring(p.b))
+    local pairsMap = {
+        cl_nw_world_bloom_darken = p.darken,
+        cl_nw_world_bloom_mul    = p.mul,
+        cl_nw_world_bloom_sizex  = p.sizex,
+        cl_nw_world_bloom_sizey  = p.sizey,
+        cl_nw_world_bloom_passes = p.passes,
+        cl_nw_world_bloom_colmul = p.colmul,
+        cl_nw_world_bloom_r      = p.r,
+        cl_nw_world_bloom_g      = p.g,
+        cl_nw_world_bloom_b      = p.b,
+    }
+    for k, v in pairs(pairsMap) do
+        local c = GetConVar and GetConVar(k)
+        if c and c.SetInt then
+            c:SetInt(v)
+        elseif RunConsoleCommand then
+            RunConsoleCommand(k, tostring(v))
+        end
+    end
 end
 NW.applyBloomPreset = applyBloomPreset
 
 cvars.AddChangeCallback("cl_nw_world_bloom_preset", function(_, _, new)
+    if NW._loadingConfig then return end
     local idx = tonumber(new) or 0
     if idx > 0 then applyBloomPreset(idx) end
 end, "nw_bloom_preset_cb")
 
 local SKY_PRESETS = {
-    [0] = { r1 = 5,  g1 = 9,  b1 = 22,  r2 = 16,  g2 = 52,  b2 = 115, nr = 45,  ng = 145, nb = 255 },
-    [1] = { r1 = 10, g1 = 4,  b1 = 26,  r2 = 145, g2 = 22,  b2 = 135, nr = 0,   ng = 225, nb = 255 },
-    [2] = { r1 = 12, g1 = 6,  b1 = 32,  r2 = 82,  g2 = 30,  b2 = 155, nr = 185, ng = 80,  nb = 255 },
-    [3] = { r1 = 16, g1 = 14, b1 = 38,  r2 = 210, g2 = 72,  b2 = 45,  nr = 255, ng = 150, nb = 60  },
-    [4] = { r1 = 2,  g1 = 3,  b1 = 6,   r2 = 6,   g2 = 8,   b2 = 14,  nr = 90,  ng = 130, nb = 255 },
+    [0] = { id = "pink_sunset",     kind = "png", fog = { 225, 125, 175 }, sunCol = { 255, 200, 220 }, meteorCol = { 255, 165, 225 } },
+    [1] = { id = "purple_nebula",   kind = "png", fog = { 64,  34,  112 }, sunCol = { 195, 145, 255 }, meteorCol = { 175, 120, 255 } },
+    [2] = { id = "midnight_clouds", kind = "png", fog = { 34,  48,  76  }, sunCol = { 205, 225, 255 }, meteorCol = { 155, 210, 255 } },
+    [3] = { id = "aurora_night",    kind = "png", fog = { 26,  76,  86  }, sunCol = { 145, 255, 220 }, meteorCol = { 115, 255, 205 } },
+    [4] = { id = "crimson_dusk",    kind = "png", fog = { 155, 48,  52  }, sunCol = { 255, 130, 85  }, meteorCol = { 255, 115, 75  } },
+    [5] = { id = "sky_day01_09",    kind = "src", prefix = "sky_day01_09",   fog = { 150, 175, 205 }, sunCol = { 255, 240, 210 }, meteorCol = { 220, 235, 255 } },
+    [6] = { id = "sky_day02_05",    kind = "src", prefix = "sky_day02_05",   fog = { 110, 118, 128 }, sunCol = { 220, 225, 235 }, meteorCol = { 185, 200, 225 } },
+    [7] = { id = "sky_borealis01",  kind = "src", prefix = "sky_borealis01", fog = { 82,  102, 122 }, sunCol = { 215, 230, 250 }, meteorCol = { 175, 215, 255 } },
 }
+NW.skyPresets = SKY_PRESETS
 
 do
     local mat_glow = Material("sprites/light_glow02_add")
     local mat_beam = Material("effects/laser1")
     local stars = {}
-    local nebulas = {}
     local meteors = {}
     local nextMeteor = 0
     local MAX_STARS = 600
+    local skyFaceCache = {}
+
+    local CUBE_FACES = {
+        { side = "ft", tl = { -1,  1,  1 }, tr = {  1,  1,  1 }, br = {  1,  1, -1 }, bl = { -1,  1, -1 } },
+        { side = "bk", tl = {  1, -1,  1 }, tr = { -1, -1,  1 }, br = { -1, -1, -1 }, bl = {  1, -1, -1 } },
+        { side = "lf", tl = {  1,  1,  1 }, tr = {  1, -1,  1 }, br = {  1, -1, -1 }, bl = {  1,  1, -1 } },
+        { side = "rt", tl = { -1, -1,  1 }, tr = { -1,  1,  1 }, br = { -1,  1, -1 }, bl = { -1, -1, -1 } },
+        { side = "up", tl = {  1,  1,  1 }, tr = {  1, -1,  1 }, br = { -1, -1,  1 }, bl = { -1,  1,  1 } },
+        { side = "dn", tl = { -1,  1, -1 }, tr = { -1, -1, -1 }, br = {  1, -1, -1 }, bl = {  1,  1, -1 } },
+    }
 
     local starTints = {
         { 255, 255, 255 },
@@ -55,7 +79,7 @@ do
     }
 
     for i = 1, MAX_STARS do
-        local u = math.Rand(-0.06, 1.0)
+        local u = math.Rand(-0.04, 1.0)
         local z = u
         local r = math.sqrt(math.max(0, 1 - z * z))
         local th = math.Rand(0, math.pi * 2)
@@ -64,114 +88,173 @@ do
             x = math.cos(th) * r,
             y = math.sin(th) * r,
             z = z,
-            sz = math.Rand(1.4, 4.8) * (math.random(1, 7) == 1 and 1.65 or 1.0),
+            sz = math.Rand(1.2, 4.2) * (math.random(1, 7) == 1 and 1.6 or 1.0),
             spd = math.Rand(1.4, 4.6),
             ph = math.Rand(0, 6.28),
             r = tint[1], g = tint[2], b = tint[3],
         }
     end
 
-    for i = 1, 18 do
-        local z = math.Rand(0.08, 0.78)
-        local r = math.sqrt(math.max(0, 1 - z * z))
-        local th = (i / 18) * math.pi * 2 + math.Rand(-0.2, 0.2)
-        nebulas[i] = {
-            x = math.cos(th) * r,
-            y = math.sin(th) * r,
-            z = z,
-            sz = math.Rand(95, 175),
-            ph = math.Rand(0, 6.28),
-        }
-    end
-
-    local DOME_SEGS = 20
-    local DOME_RINGS = {
-        { z = -1.00, t = 1.00 },
-        { z = -0.25, t = 1.00 },
-        { z =  0.00, t = 0.92 },
-        { z =  0.18, t = 0.62 },
-        { z =  0.42, t = 0.32 },
-        { z =  0.72, t = 0.10 },
-        { z =  1.00, t = 0.00 },
-    }
-
-    hook.Add("PostDraw2DSkyBox", "nw_world_skybox", function()
-        if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_world_sky")) then return end
-
-        local now = CurTime()
-        local style = cvarInt("cl_nw_world_sky_style", 0)
-        local preset = SKY_PRESETS[style]
-
-        local r1, g1, b1, r2, g2, b2, nr, ng, nb
-        if cvarOn("cl_nw_world_sky_rainbow") then
-            local c1 = HSVToColor((now * 28) % 360, 0.78, 0.16)
-            local c2 = HSVToColor((now * 28 + 55) % 360, 0.85, 0.68)
-            local cn = HSVToColor((now * 28 + 110) % 360, 0.75, 1)
-            r1, g1, b1 = c1.r, c1.g, c1.b
-            r2, g2, b2 = c2.r, c2.g, c2.b
-            nr, ng, nb = cn.r, cn.g, cn.b
-        elseif preset then
-            r1, g1, b1 = preset.r1, preset.g1, preset.b1
-            r2, g2, b2 = preset.r2, preset.g2, preset.b2
-            nr, ng, nb = preset.nr, preset.ng, preset.nb
-        else
-            r1, g1, b1 = cvarInt("cl_nw_world_sky_r", 8), cvarInt("cl_nw_world_sky_g", 14), cvarInt("cl_nw_world_sky_b", 36)
-            r2, g2, b2 = cvarInt("cl_nw_world_sky_r2", 0), cvarInt("cl_nw_world_sky_g2", 140), cvarInt("cl_nw_world_sky_b2", 255)
-            nr, ng, nb = r2, g2, b2
-        end
-
-        render.OverrideDepthEnable(true, false)
-        cam.Start3D(Vector(0, 0, 0), EyeAngles())
-
-        render.SetColorMaterial()
-        local R = 240
-        for rIdx = 1, #DOME_RINGS - 1 do
-            local bandA = DOME_RINGS[rIdx]
-            local bandB = DOME_RINGS[rIdx + 1]
-            local za, zb = bandA.z * R, bandB.z * R
-            local ra = math.sqrt(math.max(0, 1 - bandA.z * bandA.z)) * R
-            local rb = math.sqrt(math.max(0, 1 - bandB.z * bandB.z)) * R
-            local tm = (bandA.t + bandB.t) * 0.5
-            local col = Color(
-                math.Round(Lerp(tm, r1, r2)),
-                math.Round(Lerp(tm, g1, g2)),
-                math.Round(Lerp(tm, b1, b2)),
-                255
-            )
-            for s = 0, DOME_SEGS - 1 do
-                local a0 = (s / DOME_SEGS) * math.pi * 2
-                local a1 = ((s + 1) / DOME_SEGS) * math.pi * 2
-                local c0, s0 = math.cos(a0), math.sin(a0)
-                local c1, s1 = math.cos(a1), math.sin(a1)
-                local p1 = Vector(c0 * rb, s0 * rb, zb)
-                local p2 = Vector(c1 * rb, s1 * rb, zb)
-                local p3 = Vector(c1 * ra, s1 * ra, za)
-                local p4 = Vector(c0 * ra, s0 * ra, za)
-                render.DrawQuad(p1, p2, p3, p4, col)
-                render.DrawQuad(p4, p3, p2, p1, col)
+    local function wrapSourceSkyMat(cacheKey, prefix, side)
+        local rawMat = Material("skybox/" .. prefix .. side)
+        if not rawMat or (rawMat.IsError and rawMat:IsError()) then return nil end
+        if CreateMaterial then
+            local tex = rawMat.GetString and rawMat:GetString("$basetexture")
+            if not tex or tex == "" then tex = "skybox/" .. prefix .. side end
+            local wrapped = CreateMaterial("nw_sky_src_" .. cacheKey .. "_" .. side, "UnlitGeneric", {
+                ["$basetexture"] = tex,
+                ["$ignorez"] = 1,
+                ["$nofog"] = 1,
+                ["$nolod"] = 1,
+            })
+            if wrapped and (not wrapped.IsError or not wrapped:IsError()) then
+                return wrapped
             end
         end
+        return rawMat
+    end
 
-        local rotDeg = now * cvarFloat("cl_nw_world_sky_rot", 4) * 0.35
+    local function loadPresetFaces(cacheKey, kind, idOrPrefix)
+        if skyFaceCache[cacheKey] ~= nil then
+            return skyFaceCache[cacheKey] or nil
+        end
+        local faces = {}
+        local ok = true
+        for _, f in ipairs(CUBE_FACES) do
+            local m
+            if kind == "png" then
+                m = Material("neverwin/skybox/" .. idOrPrefix .. "_" .. f.side .. ".png", "smooth")
+                if not m or (m.IsError and m:IsError()) then ok = false break end
+            else
+                m = wrapSourceSkyMat(cacheKey, idOrPrefix, f.side)
+                if not m then ok = false break end
+            end
+            faces[f.side] = m
+        end
+        skyFaceCache[cacheKey] = ok and faces or false
+        return ok and faces or nil
+    end
+
+    local function resolveActiveSky()
+        local style = math.Clamp(cvarInt("cl_nw_world_sky_style", 0), 0, #SKY_PRESETS)
+        local preset = SKY_PRESETS[style] or SKY_PRESETS[0]
+        local faces
+        if preset.kind == "png" then
+            faces = loadPresetFaces("png_" .. preset.id, "png", preset.id)
+        elseif preset.kind == "src" then
+            faces = loadPresetFaces("src_" .. preset.prefix, "src", preset.prefix)
+        end
+        if not faces then
+            preset = SKY_PRESETS[0]
+            faces = loadPresetFaces("png_" .. preset.id, "png", preset.id)
+        end
+        return faces, preset
+    end
+
+    function NW.getSkyColorMultiplier(now)
+        local bright = math.Clamp(cvarInt("cl_nw_world_sky_bright", 100), 20, 200) / 100
+        if cvarOn("cl_nw_world_sky_rainbow") then
+            local c = HSVToColor(((now or CurTime()) * 28) % 360, 0.48, 1)
+            return (c.r / 255) * bright, (c.g / 255) * bright, (c.b / 255) * bright
+        end
+        if cvarOn("cl_nw_world_sky_tint") then
+            local r = math.Clamp(cvarInt("cl_nw_world_sky_r", 255), 0, 255) / 255
+            local g = math.Clamp(cvarInt("cl_nw_world_sky_g", 185), 0, 255) / 255
+            local b = math.Clamp(cvarInt("cl_nw_world_sky_b", 235), 0, 255) / 255
+            return r * bright, g * bright, b * bright
+        end
+        return bright, bright, bright
+    end
+
+    function NW.getActiveSkyPreset()
+        local _, preset = resolveActiveSky()
+        return preset
+    end
+
+    local function rotPoint(p, R, rc, rs)
+        local x, y, z = p[1] * R, p[2] * R, p[3] * R
+        return Vector(x * rc - y * rs, x * rs + y * rc, z)
+    end
+
+    hook.Add("PostDraw2DSkyBox", "nw_world_skybox", function()
+        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_world_sky")) then return end
+
+        local now = CurTime()
+        local faces, preset = resolveActiveSky()
+        if not faces then return end
+
+        local mr, mg, mb = NW.getSkyColorMultiplier(now)
+        local rotDeg = now * cvarFloat("cl_nw_world_sky_rot", 2) * 0.45
         local rotRad = math.rad(rotDeg)
         local rc, rs = math.cos(rotRad), math.sin(rotRad)
 
-        if cvarOn("cl_nw_world_sky_nebula") and not mat_glow:IsError() then
-            render.SetMaterial(mat_glow)
-            local SR = 205
-            for i = 1, #nebulas do
-                local nbItem = nebulas[i]
-                local rx = nbItem.x * rc - nbItem.y * rs
-                local ry = nbItem.x * rs + nbItem.y * rc
-                local pulse = 0.75 + 0.25 * math.sin(now * 0.9 + nbItem.ph)
-                local na = math.floor(42 * pulse)
-                render.DrawSprite(Vector(rx * SR, ry * SR, nbItem.z * SR), nbItem.sz, nbItem.sz * 0.65, Color(nr, ng, nb, na))
+        render.OverrideDepthEnable(true, false)
+        if render.SuppressEngineLighting then render.SuppressEngineLighting(true) end
+        if render.CullMode and MATERIAL_CULLMODE_NONE then render.CullMode(MATERIAL_CULLMODE_NONE) end
+        cam.Start3D(Vector(0, 0, 0), EyeAngles())
+
+        local R = 240
+        local eps = 0.0015
+        local u0, u1, v0, v1 = eps, 1 - eps, eps, 1 - eps
+        if render.SetColorModulation then render.SetColorModulation(mr, mg, mb) end
+        for _, f in ipairs(CUBE_FACES) do
+            local mat = faces[f.side]
+            if mat then
+                if mat.SetVector then mat:SetVector("$color", Vector(mr, mg, mb)) end
+                render.SetMaterial(mat)
+                if mesh and mesh.Begin and MATERIAL_QUADS then
+                    mesh.Begin(MATERIAL_QUADS, 1)
+                    mesh.Position(rotPoint(f.tl, R, rc, rs))
+                    mesh.TexCoord(0, u0, v0)
+                    mesh.Color(255, 255, 255, 255)
+                    mesh.AdvanceVertex()
+
+                    mesh.Position(rotPoint(f.tr, R, rc, rs))
+                    mesh.TexCoord(0, u1, v0)
+                    mesh.Color(255, 255, 255, 255)
+                    mesh.AdvanceVertex()
+
+                    mesh.Position(rotPoint(f.br, R, rc, rs))
+                    mesh.TexCoord(0, u1, v1)
+                    mesh.Color(255, 255, 255, 255)
+                    mesh.AdvanceVertex()
+
+                    mesh.Position(rotPoint(f.bl, R, rc, rs))
+                    mesh.TexCoord(0, u0, v1)
+                    mesh.Color(255, 255, 255, 255)
+                    mesh.AdvanceVertex()
+                    mesh.End()
+                elseif render.DrawQuad then
+                    render.DrawQuad(
+                        rotPoint(f.tl, R, rc, rs),
+                        rotPoint(f.tr, R, rc, rs),
+                        rotPoint(f.br, R, rc, rs),
+                        rotPoint(f.bl, R, rc, rs),
+                        Color(math.Clamp(math.Round(mr * 255), 0, 255), math.Clamp(math.Round(mg * 255), 0, 255), math.Clamp(math.Round(mb * 255), 0, 255), 255)
+                    )
+                end
             end
+        end
+        if render.SetColorModulation then render.SetColorModulation(1, 1, 1) end
+
+        if cvarOn("cl_nw_world_sky_sun") and not mat_glow:IsError() then
+            local pRad = math.rad(math.Clamp(cvarFloat("cl_nw_world_sky_sun_p", 22), 2, 85))
+            local yRad = math.rad(cvarFloat("cl_nw_world_sky_sun_y", 135) + rotDeg)
+            local cp = math.cos(pRad)
+            local sPos = Vector(math.cos(yRad) * cp * 210, math.sin(yRad) * cp * 210, math.sin(pRad) * 210)
+            local sc = preset.sunCol
+            local sr = math.Clamp(math.Round(sc[1] * math.min(mr, 1.35)), 0, 255)
+            local sg = math.Clamp(math.Round(sc[2] * math.min(mg, 1.35)), 0, 255)
+            local sb = math.Clamp(math.Round(sc[3] * math.min(mb, 1.35)), 0, 255)
+            render.SetMaterial(mat_glow)
+            render.DrawSprite(sPos, 150, 150, Color(sr, sg, sb, 65))
+            render.DrawSprite(sPos, 54, 54, Color(sr, sg, sb, 165))
+            render.DrawSprite(sPos, 20, 20, Color(255, 250, 245, 235))
         end
 
         if cvarOn("cl_nw_world_sky_stars") and not mat_glow:IsError() then
             render.SetMaterial(mat_glow)
-            local cnt = math.Clamp(cvarInt("cl_nw_world_sky_star_cnt", 260), 20, MAX_STARS)
+            local cnt = math.Clamp(cvarInt("cl_nw_world_sky_star_cnt", 240), 20, MAX_STARS)
             local SR = 195
             for i = 1, cnt do
                 local st = stars[i]
@@ -184,6 +267,7 @@ do
             end
         end
 
+        local mc = preset.meteorCol
         if cvarOn("cl_nw_world_sky_meteors") then
             if now >= nextMeteor and #meteors < 4 then
                 nextMeteor = now + math.Rand(1.2, 3.2)
@@ -212,7 +296,7 @@ do
                     local tail = head - m.dir * 34
                     if not mat_beam:IsError() then
                         render.SetMaterial(mat_beam)
-                        render.DrawBeam(head, tail, 2.2, 0, 1, Color(nr, ng, nb, math.floor(220 * fade)))
+                        render.DrawBeam(head, tail, 2.2, 0, 1, Color(mc[1], mc[2], mc[3], math.floor(220 * fade)))
                     end
                     if not mat_glow:IsError() then
                         render.SetMaterial(mat_glow)
@@ -223,19 +307,47 @@ do
         end
 
         cam.End3D()
+        if render.CullMode and MATERIAL_CULLMODE_CCW then render.CullMode(MATERIAL_CULLMODE_CCW) end
+        if render.SuppressEngineLighting then render.SuppressEngineLighting(false) end
         render.OverrideDepthEnable(false, false)
     end)
 end
 
 local function fogApply(scale)
-    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_world_fog")) then return end
-    local fstart = cvarFloat("cl_nw_world_fog_start", 200)
-    local fend   = math.max(cvarFloat("cl_nw_world_fog_end", 2500), fstart + 1)
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
+    local ply = LocalPlayer and LocalPlayer()
+    if IsValid(ply) and ply.WaterLevel and ply:WaterLevel() >= 3 then return end
+    local customFog = cvarOn("cl_nw_world_fog")
+    local skyFog = cvarOn("cl_nw_world_sky") and cvarOn("cl_nw_world_sky_fog")
+    if not (customFog or skyFog) then return end
+
+    local fstart = customFog and cvarFloat("cl_nw_world_fog_start", 200) or 900
+    local fend   = math.max(customFog and cvarFloat("cl_nw_world_fog_end", 2500) or 6500, fstart + 1)
+    local dens   = customFog and (math.Clamp(cvarInt("cl_nw_world_fog_dens", 100), 0, 100) / 100) or 0.55
+
+    local fr, fg, fb
+    if customFog then
+        fr = cvarInt("cl_nw_world_fog_r", 150)
+        fg = cvarInt("cl_nw_world_fog_g", 150)
+        fb = cvarInt("cl_nw_world_fog_b", 170)
+    elseif skyFog and NW.getActiveSkyPreset and NW.getSkyColorMultiplier then
+        local preset = NW.getActiveSkyPreset()
+        local fc = preset and preset.fog or { 150, 150, 170 }
+        local mr, mg, mb = NW.getSkyColorMultiplier(CurTime())
+        fr = math.Clamp(math.Round(fc[1] * mr), 0, 255)
+        fg = math.Clamp(math.Round(fc[2] * mg), 0, 255)
+        fb = math.Clamp(math.Round(fc[3] * mb), 0, 255)
+    else
+        fr = cvarInt("cl_nw_world_fog_r", 150)
+        fg = cvarInt("cl_nw_world_fog_g", 150)
+        fb = cvarInt("cl_nw_world_fog_b", 170)
+    end
+
     render.FogMode(MATERIAL_FOG_LINEAR)
     render.FogStart(fstart * scale)
     render.FogEnd(fend * scale)
-    render.FogMaxDensity(math.Clamp(cvarInt("cl_nw_world_fog_dens", 100), 0, 100) / 100)
-    render.FogColor(cvarInt("cl_nw_world_fog_r", 150), cvarInt("cl_nw_world_fog_g", 150), cvarInt("cl_nw_world_fog_b", 170))
+    render.FogMaxDensity(dens)
+    render.FogColor(fr, fg, fb)
     return true
 end
 hook.Add("SetupWorldFog",  "nw_world_fog",     function() return fogApply(1) end)
@@ -248,24 +360,19 @@ local worldColor = {
 }
 
 hook.Add("RenderScreenspaceEffects", "nw_world_color", function()
-    if not cvarOn("cl_weapon_master_active") then return end
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
 
-    local bright   = (cvarInt("cl_nw_world_bright", 100) - 100) / 100
-    local contrast = cvarInt("cl_nw_world_contrast", 100) / 100
-    local sat      = cvarInt("cl_nw_world_sat", 100) / 100
+    local bright   = math.Clamp((cvarInt("cl_nw_world_bright", 100) - 100) / 100, -1, 1)
+    local contrast = math.Clamp(cvarInt("cl_nw_world_contrast", 100) / 100, 0, 3)
+    local sat      = math.Clamp(cvarInt("cl_nw_world_sat", 100) / 100, 0, 3)
 
-    local night = 0
-    if cvarOn("cl_nw_world_night") then
-        night = math.Clamp(cvarInt("cl_nw_world_night_amt", 70), 0, 100) / 100
-    end
-
-    if night > 0 or bright ~= 0 or contrast ~= 1 or sat ~= 1 then
-        worldColor["$pp_colour_brightness"] = math.Clamp(bright - 0.30 * night, -1, 1)
-        worldColor["$pp_colour_contrast"]   = contrast * (1 + 0.20 * night)
-        worldColor["$pp_colour_colour"]     = sat * (1 - 0.45 * night)
-        worldColor["$pp_colour_addr"]       = -0.02 * night
-        worldColor["$pp_colour_addg"]       = -0.005 * night
-        worldColor["$pp_colour_addb"]       = 0.03 * night
+    if bright ~= 0 or contrast ~= 1 or sat ~= 1 then
+        worldColor["$pp_colour_brightness"] = bright
+        worldColor["$pp_colour_contrast"]   = contrast
+        worldColor["$pp_colour_colour"]     = sat
+        worldColor["$pp_colour_addr"]       = 0
+        worldColor["$pp_colour_addg"]       = 0
+        worldColor["$pp_colour_addb"]       = 0
         DrawColorModify(worldColor)
     end
 
@@ -292,24 +399,292 @@ hook.Add("RenderScreenspaceEffects", "nw_world_color", function()
 
     if cvarOn("cl_nw_world_tint") then
         local a = math.Clamp(cvarInt("cl_nw_world_tint_a", 15), 0, 100) / 100 * 255
+        local did2d = cam and cam.Start2D
+        if did2d then cam.Start2D() end
+        if draw and draw.NoTexture then draw.NoTexture() end
         surface.SetDrawColor(cvarInt("cl_nw_world_tint_r", 80), cvarInt("cl_nw_world_tint_g", 80), cvarInt("cl_nw_world_tint_b", 255), a)
         surface.DrawRect(0, 0, ScrW(), ScrH())
+        if did2d then cam.End2D() end
     end
 end)
 
-local fbSet = false
-hook.Add("PreRender", "nw_world_fullbright", function()
-    if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_world_fullbright") then
-        render.SetLightingMode(1)
-        fbSet = true
+do
+    local PROP_CLASSES = {
+        prop_physics = true,
+        prop_physics_multiplayer = true,
+        prop_dynamic = true,
+        prop_dynamic_override = true,
+        prop_detail = true,
+        func_physbox = true,
+        func_breakable = true,
+    }
+    local SKIP_MAT_PATTERNS = {
+        "skybox/", "tools/", "water", "clip", "trigger", "nodraw",
+        "decals/", "effects/", "sprites/", "particle/", "hud/", "vgui/", "neverwin/",
+    }
+
+    local worldMatCache = {}
+    local cachedWorldEnt = nil
+    local moddedProps = {}
+    local lastWorldKey = nil
+    local lastPropKey = nil
+    local nextPropScan = 0
+
+    function NW.isModifiableWorldMaterial(name)
+        if type(name) ~= "string" or name == "" then return false end
+        local low = string.lower(name)
+        for _, pat in ipairs(SKIP_MAT_PATTERNS) do
+            if low:find(pat, 1, true) then return false end
+        end
+        return true
     end
-end)
-hook.Add("PostRender", "nw_world_fullbright", function()
-    if fbSet then
+
+    local function lerpNum(t, a, b)
+        return a + (b - a) * t
+    end
+
+    function NW.calcWorldModulation(nightOn, nightAmt, modOn, modR, modG, modB)
+        if not nightOn and not modOn then
+            return false, 1, 1, 1
+        end
+        local t = nightOn and (math.Clamp(tonumber(nightAmt) or 0, 0, 100) / 100) or 0
+        if modOn then
+            local br = math.Clamp(tonumber(modR) or 255, 0, 255) / 255
+            local bg = math.Clamp(tonumber(modG) or 255, 0, 255) / 255
+            local bb = math.Clamp(tonumber(modB) or 255, 0, 255) / 255
+            local dark = nightOn and lerpNum(t, 1, 0.16) or 1
+            return true, br * dark, bg * dark, bb * dark
+        end
+        return true, lerpNum(t, 1, 0.14), lerpNum(t, 1, 0.15), lerpNum(t, 1, 0.22)
+    end
+
+    function NW.calcPropModulation(nightOn, nightAmt, modOn, modR, modG, modB, propModOn, pr, pg, pb, asusPct)
+        local alpha = math.Round(math.Clamp(tonumber(asusPct) or 100, 20, 100) / 100 * 255)
+        local hasAsus = alpha < 255
+        if not (nightOn or modOn or propModOn or hasAsus) then
+            return false, 255, 255, 255, 255
+        end
+        local r, g, b = 1, 1, 1
+        if propModOn then
+            local t = nightOn and (math.Clamp(tonumber(nightAmt) or 0, 0, 100) / 100) or 0
+            local dark = nightOn and lerpNum(t, 1, 0.22) or 1
+            r = (math.Clamp(tonumber(pr) or 255, 0, 255) / 255) * dark
+            g = (math.Clamp(tonumber(pg) or 255, 0, 255) / 255) * dark
+            b = (math.Clamp(tonumber(pb) or 255, 0, 255) / 255) * dark
+        elseif nightOn or modOn then
+            local _, wr, wg, wb = NW.calcWorldModulation(nightOn, nightAmt, modOn, modR, modG, modB)
+            r = math.min(1, wr * 1.15)
+            g = math.min(1, wg * 1.15)
+            b = math.min(1, wb * 1.15)
+        end
+        return true, math.Round(r * 255), math.Round(g * 255), math.Round(b * 255), alpha
+    end
+
+    NW._worldOrigMatColors = NW._worldOrigMatColors or setmetatable({}, { __mode = "k" })
+
+    local function ensureWorldMaterials()
+        if not (game and game.GetWorld and Material) then return end
+        local world = game.GetWorld()
+        if not world or not world.GetMaterials then return end
+        if cachedWorldEnt == world and next(worldMatCache) ~= nil then return end
+        worldMatCache = {}
+        cachedWorldEnt = world
+        for _, matName in ipairs(world:GetMaterials() or {}) do
+            if NW.isModifiableWorldMaterial(matName) then
+                local m = Material(matName)
+                if m and (not m.IsError or not m:IsError()) and m.SetVector then
+                    local saved = NW._worldOrigMatColors[m]
+                    if not saved then
+                        local orig = (m.GetVector and m:GetVector("$color")) or Vector(1, 1, 1)
+                        saved = { ox = orig.x or 1, oy = orig.y or 1, oz = orig.z or 1 }
+                        NW._worldOrigMatColors[m] = saved
+                    end
+                    worldMatCache[matName] = {
+                        mat = m,
+                        ox = saved.ox,
+                        oy = saved.oy,
+                        oz = saved.oz,
+                    }
+                end
+            end
+        end
+    end
+
+    local function applyWorldMaterials(active, wr, wg, wb)
+        ensureWorldMaterials()
+        for _, rec in pairs(worldMatCache) do
+            if rec.mat and rec.mat.SetVector then
+                if active then
+                    rec.mat:SetVector("$color", Vector(rec.ox * wr, rec.oy * wg, rec.oz * wb))
+                else
+                    rec.mat:SetVector("$color", Vector(rec.ox, rec.oy, rec.oz))
+                end
+            end
+        end
+    end
+
+    local function restoreProps()
+        for ent, rec in pairs(moddedProps) do
+            if IsValid(ent) then
+                if ent.SetColor and rec.origCol then ent:SetColor(rec.origCol) end
+                if ent.SetRenderMode and rec.origMode ~= nil then ent:SetRenderMode(rec.origMode) end
+            end
+            moddedProps[ent] = nil
+        end
+    end
+
+    local function applyPropEntity(ent, pr, pg, pb, pa, propKey, forceApply)
+        if not IsValid(ent) or not PROP_CLASSES[ent.GetClass and ent:GetClass() or ""] then return end
+        if not (ent.SetColor and ent.GetColor) then return end
+        local rec = moddedProps[ent]
+        if rec and not forceApply and rec.key == propKey then return end
+        if not rec then
+            local oc = ent:GetColor() or Color(255, 255, 255, 255)
+            local om = ent.GetRenderMode and ent:GetRenderMode() or RENDERMODE_NORMAL
+            rec = {
+                origCol = Color(oc.r or 255, oc.g or 255, oc.b or 255, oc.a or 255),
+                origMode = om,
+            }
+            moddedProps[ent] = rec
+        end
+        rec.key = propKey
+        if pa < 255 and RENDERMODE_TRANSCOLOR and ent.SetRenderMode then
+            ent:SetRenderMode(RENDERMODE_TRANSCOLOR)
+        elseif rec.origMode ~= nil and ent.SetRenderMode then
+            ent:SetRenderMode(rec.origMode)
+        end
+        ent:SetColor(Color(
+            math.Round((rec.origCol.r / 255) * pr),
+            math.Round((rec.origCol.g / 255) * pg),
+            math.Round((rec.origCol.b / 255) * pb),
+            math.Round((rec.origCol.a / 255) * pa)
+        ))
+    end
+
+    function NW.restoreWorldModulation()
+        if lastWorldKey ~= nil then
+            applyWorldMaterials(false, 1, 1, 1)
+            lastWorldKey = nil
+        end
+        if lastPropKey ~= nil or next(moddedProps) ~= nil then
+            restoreProps()
+            lastPropKey = nil
+        end
+    end
+
+    function NW.updateWorldModulation(forceProps)
+        if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then
+            NW.restoreWorldModulation()
+            return
+        end
+
+        local nightOn = cvarOn("cl_nw_world_night")
+        local nightAmt = cvarInt("cl_nw_world_night_amt", 70)
+        local modOn = cvarOn("cl_nw_world_mod")
+        local modR, modG, modB = cvarInt("cl_nw_world_mod_r", 115), cvarInt("cl_nw_world_mod_g", 120), cvarInt("cl_nw_world_mod_b", 175)
+        local propOn = cvarOn("cl_nw_world_prop_mod")
+        local propR, propG, propB = cvarInt("cl_nw_world_prop_r", 135), cvarInt("cl_nw_world_prop_g", 145), cvarInt("cl_nw_world_prop_b", 195)
+        local asus = cvarInt("cl_nw_world_asus", 100)
+
+        local wAct, wr, wg, wb = NW.calcWorldModulation(nightOn, nightAmt, modOn, modR, modG, modB)
+        local worldKey = wAct and string.format("1:%.3f:%.3f:%.3f", wr, wg, wb) or "0"
+        if worldKey ~= lastWorldKey then
+            if wAct then
+                applyWorldMaterials(true, wr, wg, wb)
+                lastWorldKey = worldKey
+            else
+                if lastWorldKey ~= nil then applyWorldMaterials(false, 1, 1, 1) end
+                lastWorldKey = nil
+            end
+        end
+
+        local pAct, pr, pg, pb, pa = NW.calcPropModulation(nightOn, nightAmt, modOn, modR, modG, modB, propOn, propR, propG, propB, asus)
+        local propKey = pAct and string.format("1:%d:%d:%d:%d", pr, pg, pb, pa) or "0"
+        local now = CurTime and CurTime() or 0
+        local keyChanged = (propKey ~= lastPropKey)
+        if keyChanged or forceProps or (pAct and now >= nextPropScan) then
+            nextPropScan = now + 0.35
+            if pAct then
+                if ents and ents.GetAll then
+                    local needForce = keyChanged or (forceProps == true)
+                    for _, ent in ipairs(ents.GetAll()) do
+                        applyPropEntity(ent, pr, pg, pb, pa, propKey, needForce)
+                    end
+                end
+                for ent in pairs(moddedProps) do
+                    if not IsValid(ent) then moddedProps[ent] = nil end
+                end
+            elseif lastPropKey ~= nil or next(moddedProps) ~= nil then
+                restoreProps()
+            end
+            lastPropKey = propKey
+        end
+    end
+
+    hook.Add("Think", "nw_world_mod_think", function()
+        NW.updateWorldModulation(false)
+    end)
+
+    hook.Add("OnEntityCreated", "nw_world_prop_created", function(ent)
+        if not IsValid(ent) then return end
+        local cls = ent.GetClass and ent:GetClass() or ""
+        if not PROP_CLASSES[cls] then return end
+        if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
+        if timer and timer.Simple then
+            timer.Simple(0, function()
+                if not IsValid(ent) then return end
+                if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
+                local pAct, pr, pg, pb, pa = NW.calcPropModulation(
+                    cvarOn("cl_nw_world_night"), cvarInt("cl_nw_world_night_amt", 70),
+                    cvarOn("cl_nw_world_mod"), cvarInt("cl_nw_world_mod_r", 115), cvarInt("cl_nw_world_mod_g", 120), cvarInt("cl_nw_world_mod_b", 175),
+                    cvarOn("cl_nw_world_prop_mod"), cvarInt("cl_nw_world_prop_r", 135), cvarInt("cl_nw_world_prop_g", 145), cvarInt("cl_nw_world_prop_b", 195),
+                    cvarInt("cl_nw_world_asus", 100)
+                )
+                if pAct then
+                    local key = string.format("1:%d:%d:%d:%d", pr, pg, pb, pa)
+                    applyPropEntity(ent, pr, pg, pb, pa, key, true)
+                end
+            end)
+        end
+    end)
+
+    hook.Add("InitPostEntity", "nw_world_mod_reset_cache", function()
+        worldMatCache = {}
+        cachedWorldEnt = nil
+        moddedProps = {}
+        lastWorldKey = nil
+        lastPropKey = nil
+    end)
+
+    hook.Add("ShutDown", "nw_world_mod_restore", NW.restoreWorldModulation)
+end
+
+local fbSet = false
+local function resetFullbright()
+    if fbSet and render and render.SetLightingMode then
         render.SetLightingMode(0)
         fbSet = false
     end
+end
+NW.resetFullbright = resetFullbright
+
+hook.Add("PreRender", "nw_world_fullbright", function()
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_world_fullbright")) then
+        resetFullbright()
+        return
+    end
+    render.SetLightingMode(1)
+    fbSet = true
 end)
+hook.Add("PostDrawEffects", "nw_world_fullbright_fx", resetFullbright)
+hook.Add("PreDrawHUD", "nw_world_fullbright_hud", resetFullbright)
+hook.Add("PostRender", "nw_world_fullbright_post", resetFullbright)
+hook.Add("ShutDown", "nw_world_fullbright_shutdown", resetFullbright)
+if cvars and cvars.AddChangeCallback then
+    for _, cvn in ipairs({ "cl_nw_panic", "cl_weapon_master_active", "cl_nw_world_fullbright" }) do
+        cvars.AddChangeCallback(cvn, resetFullbright, "nw_fb_" .. cvn)
+    end
+end
 
 local MAX_TRACERS = 96
 
@@ -343,6 +718,8 @@ function NW.pushTracer(from, to, hit, normal, hitTarget)
     return true
 end
 
+NW.tracerQueue = NW.tracerQueue or {}
+
 net.Receive("nw_bullet_tracer", function()
     local shooter = net.ReadEntity()
     local from, to, hit = net.ReadVector(), net.ReadVector(), net.ReadBool()
@@ -352,11 +729,11 @@ net.Receive("nw_bullet_tracer", function()
 
     if shooter == LocalPlayer() and cs then return end
 
-    if shooter == LocalPlayer() and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_impacts") then
+    if shooter == LocalPlayer() and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_impacts") and impactMarks and impactMarks.Push then
         impactMarks.Push(to, false)
     end
 
-    if not cvarOn("cl_nw_bullet_tracers") then return end
+    if not cvarOn("cl_nw_bullet_tracers") or (NW.isPanic and NW.isPanic()) then return end
 
     local mode = cvarInt("cl_nw_bt_mode", 0)
     local mine = (shooter == LocalPlayer())
@@ -371,6 +748,10 @@ end)
 local BT_MATS = { [0] = "effects/laser1", [1] = "trails/laser", [2] = "sprites/physbeam", [3] = "effects/tool_tracer", [4] = "cable/rope" }
 local BT_TILE_LEN = { [0] = 0, [1] = 0, [2] = 128, [3] = 128, [4] = 96 }
 local btMatCache = {}
+local scratchCol1 = Color(255, 255, 255, 255)
+local scratchCol2 = Color(255, 255, 255, 255)
+local scratchBoxCol = Color(255, 255, 255, 255)
+local scratchRippleCol = Color(255, 255, 255, 255)
 
 local function btMaterial(i)
     local m = btMatCache[i]
@@ -383,7 +764,11 @@ local function btMaterial(i)
 end
 
 local function lerpCol(c1, c2, t, a)
-    return Color(Lerp(t, c1.r, c2.r), Lerp(t, c1.g, c2.g), Lerp(t, c1.b, c2.b), a)
+    scratchCol1.r = Lerp(t, c1.r, c2.r)
+    scratchCol1.g = Lerp(t, c1.g, c2.g)
+    scratchCol1.b = Lerp(t, c1.b, c2.b)
+    scratchCol1.a = a
+    return scratchCol1
 end
 
 local function fadeState(bl, life, now, fade)
@@ -544,7 +929,12 @@ local function drawImpactRing(bl, age, baseSize, col, densityScale)
     local a = math.floor(235 * (1 - frac) * (1 - frac) * densityScale)
     if a <= 2 then return end
 
-    local rc = bl.hitTarget and Color(255, 110, 95, a) or Color(col.r, col.g, col.b, a)
+    if bl.hitTarget then
+        scratchRippleCol.r, scratchRippleCol.g, scratchRippleCol.b, scratchRippleCol.a = 255, 110, 95, a
+    else
+        scratchRippleCol.r, scratchRippleCol.g, scratchRippleCol.b, scratchRippleCol.a = col.r, col.g, col.b, a
+    end
+    local rc = scratchRippleCol
     local rw = math.max(1.2, (1 - frac) * 3.2)
     if render.StartBeam and render.AddBeam and render.EndBeam then
         render.StartBeam(RIPPLE_STEPS + 1)
@@ -563,9 +953,13 @@ local function drawImpactRing(bl, age, baseSize, col, densityScale)
     end
 end
 
+hook.Add("PostCleanupMap", "nw_tracers_cleanup", function()
+    NW.tracerQueue = {}
+end)
+
 hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(depth, sky, sky3d)
-    if depth or sky3d or #NW.tracerQueue == 0 then return end
-    if not cvarOn("cl_weapon_master_active") or not cvarOn("cl_nw_bullet_tracers") then
+    if depth or sky3d or not NW.tracerQueue or #NW.tracerQueue == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") or not cvarOn("cl_nw_bullet_tracers") then
         NW.tracerQueue = {}
         return
     end
@@ -589,7 +983,8 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
         local h = (now * 60) % 360
         c1, c2 = HSVToColor(h, 1, 1), HSVToColor((h + 120) % 360, 1, 1)
     else
-        c1 = Color(cvarInt("cl_nw_bt_r", 124), cvarInt("cl_nw_bt_g", 92), cvarInt("cl_nw_bt_b", 255))
+        scratchCol2.r, scratchCol2.g, scratchCol2.b, scratchCol2.a = cvarInt("cl_nw_bt_r", 124), cvarInt("cl_nw_bt_g", 92), cvarInt("cl_nw_bt_b", 255), 255
+        c1 = scratchCol2
         c2 = Color(cvarInt("cl_nw_bt_r2", 0), cvarInt("cl_nw_bt_g2", 200), cvarInt("cl_nw_bt_b2", 255))
     end
 
@@ -658,11 +1053,14 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
     end
 
     if impact then
+        if render.SetColorMaterial then render.SetColorMaterial() end
         local ic = grad and c2 or c1
+        scratchBoxCol.r, scratchBoxCol.g, scratchBoxCol.b = ic.r, ic.g, ic.b
         for i = 1, #drawList do
             local item = drawList[i]
             if item.bl.hit then
-                render.DrawWireframeBox(item.bl.to, angle_zero, -half, half, Color(ic.r, ic.g, ic.b, item.a), false)
+                scratchBoxCol.a = item.a
+                render.DrawWireframeBox(item.bl.to, angle_zero, -half, half, scratchBoxCol, false)
             end
         end
     end
@@ -670,6 +1068,7 @@ end)
 
 do
     local smokeMats = {}
+    local smokeOrigAlpha = {}
     local smokePaths = {
         "particle/vistasmokev1/vistasmokev1",
         "particle/vistasmokev1/vistasmokev1_smokegrenade",
@@ -681,6 +1080,7 @@ do
     }
     local smokeReduced = false
     local postprocDisabled = false
+    local origPostProc = nil
     local lastDecalClear = 0
 
     local function syncSmokeMaterials(active)
@@ -691,33 +1091,50 @@ do
             if m == nil and Material then
                 m = Material(path)
                 smokeMats[path] = m or false
+                if m and (not m.IsError or not m:IsError()) and m.GetFloat then
+                    smokeOrigAlpha[path] = m:GetFloat("$alpha")
+                end
             end
             if m and m ~= false and m.SetFloat and (not m.IsError or not m:IsError()) then
-                m:SetFloat("$alpha", active and 0.12 or 1.0)
+                local orig = smokeOrigAlpha[path]
+                if orig == nil or orig <= 0 then orig = 1.0 end
+                m:SetFloat("$alpha", active and 0.12 or orig)
             end
         end
     end
 
     local function syncPostProc(active)
         if active == postprocDisabled then return end
+        if active and origPostProc == nil then
+            local cv = GetConVar and GetConVar("mat_postprocess_enable")
+            origPostProc = (cv and cv.GetString) and cv:GetString() or "1"
+        end
         postprocDisabled = active
         if RunConsoleCommand then
-            RunConsoleCommand("mat_postprocess_enable", active and "0" or "1")
+            RunConsoleCommand("mat_postprocess_enable", active and "0" or (origPostProc or "1"))
         end
     end
 
+    function NW.restoreWorldRemovals()
+        syncSmokeMaterials(false)
+        syncPostProc(false)
+    end
+
     hook.Add("Think", "nw_world_removals_think", function()
-        local master = cvarOn("cl_weapon_master_active")
+        local master = not (NW.isPanic and NW.isPanic()) and cvarOn("cl_weapon_master_active")
         syncSmokeMaterials(master and cvarOn("cl_nw_rem_smoke"))
         syncPostProc(master and cvarOn("cl_nw_rem_postproc"))
 
         if not master then return end
         local ply = LocalPlayer()
         if IsValid(ply) and cvarOn("cl_nw_rem_flash") then
-            if ply.SetDSP then ply:SetDSP(0, false) end
+            local dsp = ply.GetDSP and ply:GetDSP() or 0
+            local hasFlash = (ply.FlashDuration and ply.FlashDuration > 0) or (ply.m_flFlashMaxAlpha and ply.m_flFlashMaxAlpha > 0)
+            if ((dsp >= 32 and dsp <= 37) or hasFlash) and ply.SetDSP then
+                ply:SetDSP(0, false)
+            end
             if ply.FlashDuration and ply.FlashDuration > 0 then ply.FlashDuration = 0 end
             if ply.m_flFlashMaxAlpha and ply.m_flFlashMaxAlpha > 0 then ply.m_flFlashMaxAlpha = 0 end
-            if ply.SetNWFloat and ply:GetNWFloat("FlashDuration", 0) > 0 then ply:SetNWFloat("FlashDuration", 0) end
         end
 
         if cvarOn("cl_nw_rem_decals") then
@@ -729,15 +1146,26 @@ do
         end
     end)
 
+    hook.Add("ShutDown", "nw_world_removals_shutdown", NW.restoreWorldRemovals)
+    if cvars and cvars.AddChangeCallback then
+        for _, cvn in ipairs({ "cl_nw_panic", "cl_weapon_master_active", "cl_nw_rem_smoke", "cl_nw_rem_postproc" }) do
+            cvars.AddChangeCallback(cvn, function()
+                local master = not (NW.isPanic and NW.isPanic()) and cvarOn("cl_weapon_master_active")
+                syncSmokeMaterials(master and cvarOn("cl_nw_rem_smoke"))
+                syncPostProc(master and cvarOn("cl_nw_rem_postproc"))
+            end, "nw_rem_" .. cvn)
+        end
+    end
+
     hook.Add("HUDShouldDraw", "nw_removals_hud", function(name)
-        if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_rem_flash") and name == "CHudDamageIndicator" then
+        if not (NW.isPanic and NW.isPanic()) and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_rem_flash") and name == "CHudDamageIndicator" then
             return false
         end
     end)
 
     local function applyRagdollPhysics(ent)
         if not IsValid(ent) then return end
-        if not (cvarOn("cl_weapon_master_active") and (NW.csMode and NW.csMode() or true)) then return end
+        if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
         local mode = cvarInt("cl_nw_ragdoll_phys", 0)
         if mode == 0 then return end
 
@@ -776,6 +1204,7 @@ do
     end
 
     hook.Add("OnEntityCreated", "nw_ragdoll_physics_watch", function(ent)
+        if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") or cvarInt("cl_nw_ragdoll_phys", 0) == 0 then return end
         if timer and timer.Simple then
             timer.Simple(0, function() applyRagdollPhysics(ent) end)
         end

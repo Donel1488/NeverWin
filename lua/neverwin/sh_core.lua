@@ -41,7 +41,7 @@ local function getTargets()
         local all = ents.GetAll()
         for i = 1, #all do
             local e = all[i]
-            if e:IsPlayer() or e:IsNPC() then
+            if e:IsPlayer() or e:IsNPC() or (e.IsNextBot and e:IsNextBot()) then
                 n = n + 1
                 targetCache[n] = e
             end
@@ -80,7 +80,7 @@ local function getHitSoundPath()
     return f and (HITSOUND_DIR .. "/" .. f) or nil
 end
 
-refreshHitSounds()
+if CLIENT then refreshHitSounds() end
 
 local function get_esp_color()
     if cvarOn("cl_weapon_esp_rainbow") then
@@ -89,11 +89,23 @@ local function get_esp_color()
     return Color(cvarInt("cl_weapon_esp_r", 255), cvarInt("cl_weapon_esp_g", 0), cvarInt("cl_weapon_esp_b", 0), 220)
 end
 
+local function isSameOriginVec(a, b)
+    if not (a and b) then return false end
+    local dx = (a.x or 0) - (b.x or 0)
+    local dy = (a.y or 0) - (b.y or 0)
+    local dz = (a.z or 0) - (b.z or 0)
+    return (dx * dx + dy * dy + dz * dz) < 0.01
+end
+
 local function get_head_pos(ent)
     local bone_id = ent:LookupBone("ValveBiped.Bip01_Head1")
     if bone_id then
+        local m = ent.GetBoneMatrix and ent:GetBoneMatrix(bone_id)
+        if m then return m:GetTranslation() + Vector(0, 0, 3) end
         local pos = ent:GetBonePosition(bone_id)
-        if pos then return pos + Vector(0, 0, 3) end
+        if pos and not (ent.GetPos and isSameOriginVec(pos, ent:GetPos())) then
+            return pos + Vector(0, 0, 3)
+        end
     end
     return ent:WorldSpaceCenter()
 end
@@ -111,14 +123,23 @@ local HITBOX_SETS = {
 
 local function get_hitbox_pos(ent, hb)
     if hb == "head" then return get_head_pos(ent) end
-    for _, bname in ipairs(HITBOX_BONES[hb]) do
-        local id = ent:LookupBone(bname)
-        if id then
-            local pos = ent:GetBonePosition(id)
-            if pos then return pos end
+    local bones = HITBOX_BONES[hb]
+    if bones then
+        for _, bname in ipairs(bones) do
+            local id = ent:LookupBone(bname)
+            if id then
+                local m = ent.GetBoneMatrix and ent:GetBoneMatrix(id)
+                if m then return m:GetTranslation() end
+                local pos = ent:GetBonePosition(id)
+                if pos and not (ent.GetPos and isSameOriginVec(pos, ent:GetPos())) then
+                    return pos
+                end
+            end
         end
     end
-    return ent:GetPos() + Vector(0, 0, ent:OBBMaxs().z * HITBOX_FRAC[hb])
+    local base = ent.GetPos and ent:GetPos() or Vector(0, 0, 0)
+    local maxZ = ent.OBBMaxs and ent:OBBMaxs().z or 72
+    return base + Vector(0, 0, maxZ * (HITBOX_FRAC[hb] or 0.52))
 end
 
 local non_gun_classes = {
@@ -182,7 +203,24 @@ local function isWeaponReloading(wep)
         local ok, v = pcall(wep.GetInternalVariable, wep, "m_bInReload")
         if ok and v == true then return true end
     end
-    if wep.GetActivity and wep:GetActivity() == ACT_VM_RELOAD then
+    if wep.IsTFAWeapon and isfunction(wep.GetStatus) then
+        local ok, st = pcall(wep.GetStatus, wep)
+        local E = TFA and TFA.Enum
+        if ok and st and E and (st == E.STATUS_RELOADING or st == E.STATUS_RELOADING_WAIT
+            or st == E.STATUS_RELOADING_SHOTGUN_START or st == E.STATUS_RELOADING_SHOTGUN_LOOP
+            or st == E.STATUS_RELOADING_SHOTGUN_END) then
+            return true
+        end
+    end
+    if wep.ArcCW and isfunction(wep.GetState) then
+        local ok, st = pcall(wep.GetState, wep)
+        if ok and st == 3 then return true end
+    end
+    local act = wep.GetActivity and wep:GetActivity() or nil
+    if act and (act == ACT_VM_RELOAD
+        or (ACT_SHOTGUN_RELOAD_START and act == ACT_SHOTGUN_RELOAD_START)
+        or (ACT_VM_RELOAD_EMPTY and act == ACT_VM_RELOAD_EMPTY)
+        or (ACT_VM_RELOAD_SILENCED and act == ACT_VM_RELOAD_SILENCED)) then
         local npf = wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() or 0
         local empty = wep.Clip1 and wep:Clip1() == 0
         if npf > CurTime() or empty then
@@ -292,7 +330,7 @@ local function isPlayerScoped(ply, wep)
     if IsValid(wep) then
         if isCsgoBaseWeapon(wep, string.lower(wep:GetClass() or "")) and isfunction(wep.GetZoomLevel) then
             local ok, zl = pcall(wep.GetZoomLevel, wep)
-            if ok and zl == 2 then return true end
+            if ok and tonumber(zl) and tonumber(zl) >= 2 then return true end
         end
         if wep.GetNWBool and (wep:GetNWBool("Scoped", false) or wep:GetNWBool("Scope", false) or wep:GetNWBool("IsScoped", false) or wep:GetNWBool("IronSights", false) or wep:GetNWBool("Ironsights", false)) then
             return true
@@ -304,6 +342,14 @@ local function isPlayerScoped(ply, wep)
         if isfunction(wep.GetScoped) then
             local ok, v = pcall(wep.GetScoped, wep)
             if ok and v then return true end
+        end
+        if wep.IsTFAWeapon and isfunction(wep.GetIronSightsProgress) then
+            local ok, p = pcall(wep.GetIronSightsProgress, wep)
+            if ok and tonumber(p) and tonumber(p) > 0.4 then return true end
+        end
+        if isfunction(wep.GetAimDelta) then
+            local ok, d = pcall(wep.GetAimDelta, wep)
+            if ok and tonumber(d) and tonumber(d) > 0.5 then return true end
         end
         if isfunction(wep.GetIronSights) then
             local ok, v = pcall(wep.GetIronSights, wep)
@@ -323,6 +369,12 @@ local function isPlayerScoped(ply, wep)
         end
         if wep.CW20Weapon and istable(wep.dt) and wep.dt.State == 2 then
             return true
+        end
+        if CLIENT and isfunction(wep.TranslateFOV) then
+            local ok, tfov = pcall(wep.TranslateFOV, wep, baseFov)
+            if ok and tonumber(tfov) and tonumber(tfov) > 1 and tonumber(tfov) < baseFov - 8 then
+                return true
+            end
         end
     end
     return false
@@ -358,11 +410,11 @@ if SERVER then
         return math.Clamp(value, lo, hi)
     end
     net.Receive("weapon_sync_settings", function(length, ply)
-        if length < 138 or not NW.serverAllowed(ply) then return end
+        if length < 135 or not NW.serverAllowed(ply) then return end
         local now = RealTime()
         if now < (nextSync[ply] or 0) then return end
         nextSync[ply] = now + 0.05
-        playerCfg[ply] = {
+        local parsed = {
             master_active   = net.ReadBool(),
             aimbot_toggle   = net.ReadBool(),
             aimbot_mode     = math.Clamp(net.ReadUInt(4), 0, 2),
@@ -385,19 +437,26 @@ if SERVER then
             impacts         = net.ReadBool(),
             autoknife       = net.ReadBool(),
             knife_range     = math.Clamp(net.ReadUInt(8), 30, 150),
-            double_jump     = net.ReadBool(),
-            dj_power        = math.Clamp(net.ReadUInt(9), 100, 500),
-            dj_max          = math.Clamp(net.ReadUInt(2), 1, 3),
             kill_fx         = math.Clamp(net.ReadUInt(3), 0, 6),
             double_tap      = net.ReadBool(),
             rage_bhop       = net.ReadBool(),
             rage_boost      = math.Clamp(net.ReadUInt(6), 1, 50),
             rage_max        = math.Clamp(net.ReadUInt(15), 700, 20000),
             cs_mode         = net.ReadBool(),
+            backtrack       = net.ReadBool(),
+            backtrack_ms    = math.Clamp(net.ReadUInt(8), 50, 200),
         }
+        if length >= 136 then
+            parsed.force_body = net.ReadBool()
+        end
+        playerCfg[ply] = parsed
+        if NW.invalidateTracerCache then NW.invalidateTracerCache() end
         if NW.rageUpdate then NW.rageUpdate() end
     end)
-    hook.Add("PlayerDisconnected", "weapon_cleanup", function(ply) playerCfg[ply] = nil end)
+    hook.Add("PlayerDisconnected", "weapon_cleanup", function(ply)
+        playerCfg[ply] = nil
+        if NW.invalidateTracerCache then NW.invalidateTracerCache() end
+    end)
 end
 
 local function local_cfg()
@@ -419,20 +478,20 @@ local function local_cfg()
         aimbot_priority = math.Clamp(cvarInt("cl_weapon_aimbot_priority"), 0, 3),
         aimbot_prefer   = math.Clamp(cvarInt("cl_weapon_aimbot_prefer"), 0, 2),
         aimbot_hitbox   = math.Clamp(cvarInt("cl_weapon_aimbot_hitbox"), 0, 4),
-        miss_log        = cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss") and not cvarOn("cl_nw_clientside"),
+        miss_log        = ((cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) or (cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_miss"))) and not cvarOn("cl_nw_clientside"),
         nofall          = cvarOn("cl_nw_nofall"),
         impacts         = cvarOn("cl_nw_impacts") and not cvarOn("cl_nw_clientside"),
         autoknife       = cvarOn("cl_nw_autoknife") and not cvarOn("cl_nw_clientside"),
         knife_range     = math.Clamp(cvarInt("cl_nw_autoknife_range", 70), 30, 150),
-        double_jump     = cvarOn("cl_nw_djump"),
-        dj_power        = math.Clamp(cvarInt("cl_nw_djump_power", 260), 100, 500),
-        dj_max          = math.Clamp(cvarInt("cl_nw_djump_max", 1), 1, 3),
         kill_fx         = cvarOn("cl_nw_clientside") and 0 or math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 6),
         double_tap      = cvarOn("cl_weapon_doubletap"),
         rage_bhop       = cvarOn("cl_nw_rage_bhop"),
         rage_boost      = math.Clamp(cvarInt("cl_nw_rage_boost", 8), 1, 50),
         rage_max        = math.Clamp(cvarInt("cl_nw_rage_max", 5000), 700, 20000),
         cs_mode         = cvarOn("cl_nw_clientside"),
+        backtrack       = cvarOn("cl_nw_backtrack"),
+        backtrack_ms    = math.Clamp(cvarInt("cl_nw_backtrack_ms", 200), 50, 200),
+        force_body      = cvarOn("cl_nw_force_body"),
     }
 end
 
@@ -470,6 +529,229 @@ function NW.leadPos(ply, ent, pos)
     return pos + ent:GetVelocity() * dt
 end
 
+NW.btRecords = NW.btRecords or {}
+
+local function btCloneVec(v)
+    if not v then return Vector(0, 0, 0) end
+    return Vector(v.x or 0, v.y or 0, v.z or 0)
+end
+
+local function btRecKey(ent)
+    local idx = (ent.EntIndex and ent:EntIndex()) or 0
+    if idx > 0 then return idx end
+    return ent
+end
+
+local function btSafeHitbox(ent, hb)
+    if ent.LookupBone or ent.OBBMaxs then
+        return get_hitbox_pos(ent, hb)
+    end
+    local p = ent.GetPos and ent:GetPos() or Vector(0, 0, 0)
+    local zOff = hb == "head" and 60 or (hb == "chest" and 44 or 32)
+    return Vector(p.x, p.y, p.z + zOff)
+end
+
+local function btCapturePoses(ent)
+    if not (CLIENT and ent.GetNumPoseParameters and ent.GetPoseParameterName and ent.GetPoseParameter) then
+        return nil
+    end
+    local poses = {}
+    local n = ent:GetNumPoseParameters() or 0
+    for i = 0, n - 1 do
+        local pname = ent:GetPoseParameterName(i)
+        if pname and pname ~= "" then
+            local val = ent:GetPoseParameter(pname)
+            if ent.GetPoseParameterRange then
+                local lo, hi = ent:GetPoseParameterRange(i)
+                if lo and hi and hi ~= lo then
+                    val = lo + val * (hi - lo)
+                end
+            end
+            poses[pname] = val
+        end
+    end
+    return poses
+end
+
+function NW.clearBacktrackRecords()
+    NW.btRecords = {}
+end
+
+function NW.recordBacktrack(now)
+    now = now or CurTime()
+    local active = false
+    if CLIENT then
+        active = cvarOn("cl_weapon_master_active")
+            and (cvarOn("cl_nw_backtrack") or cvarOn("cl_nw_bt_chams"))
+            and not (NW.isPanic and NW.isPanic())
+    elseif SERVER then
+        if not (NW.svOff and NW.svOff()) and player and player.GetAll then
+            for _, p in ipairs(player.GetAll()) do
+                if NW.serverAllowed(p) then
+                    local c = playerCfg and playerCfg[p]
+                    if not c and (game.SinglePlayer() or (p.IsListenServerHost and p:IsListenServerHost())) then
+                        c = local_cfg()
+                    end
+                    if c and c.master_active and c.backtrack then
+                        active = true
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    if not active then
+        if next(NW.btRecords) ~= nil then NW.clearBacktrackRecords() end
+        return
+    end
+
+    local lp = CLIENT and LocalPlayer and LocalPlayer() or nil
+    for _, ent in ipairs(getTargets()) do
+        if IsValid(ent) and ent:Health() > 0 and (not ent.GetNoDraw or not ent:GetNoDraw()) then
+            local dormant = ent.IsDormant and ent:IsDormant()
+            local isLp = (CLIENT and lp and ent == lp)
+            local isPly = ent.IsPlayer and ent:IsPlayer()
+            local spec = isPly and ent.GetObserverMode and ent:GetObserverMode() ~= OBS_MODE_NONE
+            if not dormant and not isLp and not spec and (isPly or (ent.IsNPC and ent:IsNPC()) or (ent.IsNextBot and ent:IsNextBot())) then
+                local key = btRecKey(ent)
+                local list = NW.btRecords[key]
+                if not list then
+                    list = {}
+                    NW.btRecords[key] = list
+                elseif list.ent ~= ent then
+                    list = {}
+                    NW.btRecords[key] = list
+                end
+                list.ent = ent
+
+                local lastRec = list[#list]
+                if not lastRec or (now - lastRec.t) >= 0.015 then
+                    local ra = ent.GetRenderAngles and ent:GetRenderAngles() or nil
+                    local ea = ent.EyeAngles and ent:EyeAngles() or (ent.GetAngles and ent:GetAngles()) or Angle(0, 0, 0)
+                    local yaw = (ra and ra.y) or ea.y or 0
+                    local pos = ent.GetPos and ent:GetPos() or Vector(0, 0, 0)
+                    local center = ent.WorldSpaceCenter and ent:WorldSpaceCenter() or Vector(pos.x, pos.y, pos.z + 36)
+                    list[#list + 1] = {
+                        t       = now,
+                        ent     = ent,
+                        pos     = btCloneVec(pos),
+                        ang     = Angle(0, yaw, 0),
+                        head    = btCloneVec(btSafeHitbox(ent, "head")),
+                        chest   = btCloneVec(btSafeHitbox(ent, "chest")),
+                        stomach = btCloneVec(btSafeHitbox(ent, "stomach")),
+                        center  = btCloneVec(center),
+                        seq     = ent.GetSequence and ent:GetSequence() or 0,
+                        cycle   = ent.GetCycle and ent:GetCycle() or 0,
+                        scale   = ent.GetModelScale and ent:GetModelScale() or 1,
+                        skin    = ent.GetSkin and ent:GetSkin() or 0,
+                        model   = ent.GetModel and ent:GetModel() or "",
+                        poses   = btCapturePoses(ent),
+                    }
+                    while list[1] and (now - list[1].t) > 0.25 do
+                        table.remove(list, 1)
+                    end
+                    while #list > 20 do
+                        table.remove(list, 1)
+                    end
+                end
+            end
+        end
+    end
+
+    local deadKeys = nil
+    for key, list in pairs(NW.btRecords) do
+        while list[1] and (now - list[1].t) > 0.25 do
+            table.remove(list, 1)
+        end
+        local ent = list.ent
+        local newest = list[#list]
+        if not IsValid(ent) or ent:Health() <= 0 or not newest or (now - newest.t) > 0.30 then
+            if not deadKeys then deadKeys = {} end
+            deadKeys[#deadKeys + 1] = key
+        end
+    end
+    if deadKeys then
+        for _, key in ipairs(deadKeys) do
+            NW.btRecords[key] = nil
+        end
+    end
+end
+
+function NW.getBacktrackRecords(ent, maxMs, now, minMoveDist)
+    if not IsValid(ent) then return {} end
+    local key = btRecKey(ent)
+    local list = NW.btRecords[key]
+    if not list or list.ent ~= ent or #list == 0 then return {} end
+
+    now = now or CurTime()
+    local window = math.Clamp((maxMs or 200) / 1000, 0.05, 0.20)
+    local minDistSqr = (minMoveDist or 0) * (minMoveDist or 0)
+    local livePos = ent.GetPos and ent:GetPos() or nil
+    local out = {}
+    for _, rec in ipairs(list) do
+        local dt = now - rec.t
+        if dt >= 0 and dt <= window then
+            local keep = true
+            if minDistSqr > 0 and livePos then
+                local dx, dy, dz = rec.pos.x - livePos.x, rec.pos.y - livePos.y, rec.pos.z - livePos.z
+                if (dx * dx + dy * dy + dz * dz) < minDistSqr then
+                    keep = false
+                end
+            end
+            if keep then out[#out + 1] = rec end
+        end
+    end
+    return out
+end
+
+local function btHitboxPoint(rec, hb)
+    if hb == "head" then return rec.head end
+    if hb == "chest" then return rec.chest end
+    if hb == "stomach" then return rec.stomach end
+    return rec.center
+end
+
+function NW.findBestBacktrack(ply, cfg, shootPos, aimVec, ent, hbList, now)
+    local recs = NW.getBacktrackRecords(ent, cfg.backtrack_ms or 200, now, 0)
+    if #recs == 0 then return nil end
+
+    local bestPos, bestAng, bestVis, bestRec, bestHb
+    local fovLimit = cfg.fov or 180
+    for _, rec in ipairs(recs) do
+        for _, hb in ipairs(hbList) do
+            local p = btHitboxPoint(rec, hb)
+            if p then
+                local dir = (p - shootPos):GetNormalized()
+                local a = math.deg(math.acos(math.Clamp(aimVec:Dot(dir), -1, 1)))
+                if a <= fovLimit then
+                    local tr = util.TraceLine({
+                        start  = shootPos,
+                        endpos = p,
+                        filter = { ply, ent },
+                        mask   = MASK_SHOT,
+                    })
+                    local v = (not tr.Hit) or (tr.Entity == ent) or ((tr.Fraction or 0) >= 0.96)
+                    local better
+                    if not bestPos then
+                        better = true
+                    elseif v and not bestVis then
+                        better = true
+                    elseif v == bestVis and a < bestAng then
+                        better = true
+                    end
+                    if better then
+                        bestPos, bestAng, bestVis, bestRec, bestHb = p, a, v, rec, hb
+                    end
+                end
+            end
+        end
+    end
+    return bestPos, bestAng, bestVis, bestRec, bestHb
+end
+
+local HB_GROUP_ID = { head = 1, chest = 2, stomach = 3 }
+
 local function get_aim_target_raw(ply, cfg, aim_override)
     if not cfg.aimbot_toggle then return nil, false, nil end
 
@@ -479,16 +761,17 @@ local function get_aim_target_raw(ply, cfg, aim_override)
 
     local prio   = cfg.aimbot_priority or 0
     local prefer = cfg.aimbot_prefer or 0
-    local hbmode  = cfg.aimbot_hitbox or 0
-    local hb_list = HITBOX_SETS[hbmode] or HITBOX_SETS[0]
+    local hbmode = cfg.aimbot_hitbox or 0
+    local forceBody = (CLIENT and cvarOn("cl_nw_force_body")) or cfg.force_body == true
+    local hb_list = forceBody and { "chest", "stomach" } or (HITBOX_SETS[hbmode] or HITBOX_SETS[0])
 
-    local vis_ent,  vis_pos,  vis_b,  vis_s
-    local hid_ent,  hid_pos,  hid_b,  hid_s
+    local vis_ent,  vis_pos,  vis_b,  vis_s,  vis_bt, vis_hg
+    local hid_ent,  hid_pos,  hid_b,  hid_s,  hid_bt, hid_hg
 
     for _, ent in ipairs(getTargets()) do
         if not IsValid(ent) or ent == ply or ent:Health() <= 0 or ent:GetNoDraw() or (ent.IsDormant and ent:IsDormant()) then continue end
         local is_ply = ent:IsPlayer()
-        if not (is_ply or ent:IsNPC()) then continue end
+        if not (is_ply or (ent.IsNPC and ent:IsNPC()) or (ent.IsNextBot and ent:IsNextBot())) then continue end
         if not ((is_ply and cfg.target_players) or (not is_ply and cfg.target_npcs)) then continue end
 
         if is_ply then
@@ -496,25 +779,49 @@ local function get_aim_target_raw(ply, cfg, aim_override)
             if my_team ~= TEAM_UNASSIGNED and ent:Team() == my_team then continue end
         end
 
-        local check_pos, angle, is_vis
+        local check_pos, angle, is_vis, check_hg
         for _, hb in ipairs(hb_list) do
             local p = get_hitbox_pos(ent, hb)
             local a = math.deg(math.acos(math.Clamp(aim_vec:Dot((p - shoot_pos):GetNormalized()), -1, 1)))
             if a <= cfg.fov then
                 local tr = util.TraceLine({ start = shoot_pos, endpos = p, filter = ply, mask = MASK_SHOT })
                 local v  = tr.Entity == ent or not tr.Hit
-                if CLIENT and NW.damageAllows and not NW.damageAllows(ply, ply:GetActiveWeapon(), ent, tr) then
+                local hg = HB_GROUP_ID[hb] or 2
+                local dmgTrace = tr
+                if (not v and cfg.aim_thru_walls) or (v and tr.Entity ~= ent) then
+                    dmgTrace = { Entity = ent, HitPos = p, HitGroup = hg }
+                end
+                if CLIENT and NW.damageAllows and not NW.damageAllows(ply, ply:GetActiveWeapon(), ent, dmgTrace) then
                     continue
                 end
                 local better
                 if not check_pos then
                     better = true
-                elseif hbmode == 3 then
+                elseif hbmode == 3 or forceBody then
                     better = (v and not is_vis) or (v == is_vis and a < angle)
                 else
                     better = v and not is_vis
                 end
-                if better then check_pos, angle, is_vis = p, a, v end
+                if better then check_pos, angle, is_vis, check_hg = p, a, v, hg end
+            end
+        end
+
+        local usedBacktrack = false
+        if cfg.backtrack then
+            local btPos, btAng, btVis, _, btHb = NW.findBestBacktrack(ply, cfg, shoot_pos, aim_vec, ent, hb_list, CurTime())
+            if btPos then
+                local hgId = HB_GROUP_ID[btHb] or 3
+                local dmgOk = (not CLIENT or not NW.damageAllows)
+                    or NW.damageAllows(ply, ply:GetActiveWeapon(), ent, { Entity = ent, HitPos = btPos, HitGroup = hgId })
+                if dmgOk then
+                    local betterBt = (not check_pos)
+                        or (btVis and not is_vis)
+                        or (btVis and is_vis and prio == 0 and btAng < (angle or 999) - 0.15)
+                    if betterBt then
+                        check_pos, angle, is_vis, check_hg = btPos, btAng, btVis, hgId
+                        usedBacktrack = true
+                    end
+                end
             end
         end
 
@@ -530,39 +837,58 @@ local function get_aim_target_raw(ply, cfg, aim_override)
 
             if is_vis then
                 if not vis_ent or bucket < vis_b or (bucket == vis_b and score < vis_s) then
-                    vis_ent, vis_pos, vis_b, vis_s = ent, check_pos, bucket, score
+                    vis_ent, vis_pos, vis_b, vis_s, vis_bt, vis_hg = ent, check_pos, bucket, score, usedBacktrack, check_hg
                 end
             elseif cfg.aim_thru_walls then
                 if not hid_ent or bucket < hid_b or (bucket == hid_b and score < hid_s) then
-                    hid_ent, hid_pos, hid_b, hid_s = ent, check_pos, bucket, score
+                    hid_ent, hid_pos, hid_b, hid_s, hid_bt, hid_hg = ent, check_pos, bucket, score, usedBacktrack, check_hg
                 end
             end
         end
     end
 
-    if vis_ent then return NW.leadPos(ply, vis_ent, vis_pos), true,  vis_ent end
-    if hid_ent then return NW.leadPos(ply, hid_ent, hid_pos), false, hid_ent end
+    if vis_ent then
+        if vis_bt then return vis_pos, true, vis_ent, true, vis_hg end
+        local predicted = NW.leadPos(ply, vis_ent, vis_pos)
+        if predicted ~= vis_pos and aim_vec:Dot((predicted - shoot_pos):GetNormalized()) >= math.cos(math.rad(cfg.fov)) then
+            local tr = util.TraceLine({start = shoot_pos, endpos = predicted, filter = ply, mask = MASK_SHOT})
+            if tr.Entity == vis_ent and (not NW.damageAllows or NW.damageAllows(ply, ply:GetActiveWeapon(), vis_ent, tr)) then
+                return predicted, true, vis_ent, false, vis_hg
+            end
+        end
+        return vis_pos, true, vis_ent, false, vis_hg
+    end
+    if hid_ent then
+        if hid_bt then return hid_pos, false, hid_ent, true, hid_hg end
+        return NW.leadPos(ply, hid_ent, hid_pos), false, hid_ent, false, hid_hg
+    end
     return nil, false, nil
 end
 
 local aim_memo = { frame = -1 }
 local function get_aim_target(ply, cfg, aim_override)
     if CLIENT and NW.scanRage and cvarOn("cl_nw_rage_scan") then
-        return NW.scanRage(ply, cfg, aim_override, get_hitbox_pos)
+        local pos, vis, ent, bt, hg = NW.scanRage(ply, cfg, aim_override, get_hitbox_pos)
+        NW.lastAimTarget = ent and { pos = pos, vis = vis, ent = ent, bt = bt, hg = hg, t = (RealTime and RealTime() or (CurTime and CurTime() or 0)) } or nil
+        return pos, vis, ent, bt, hg
     end
     if not CLIENT then return get_aim_target_raw(ply, cfg, aim_override) end
 
-    local f, m = FrameNumber(), aim_memo
+    local f = (engine and engine.TickCount and engine.TickCount()) or (FrameNumber and FrameNumber()) or 0
+    local m = aim_memo
     if m.frame == f and m.ply == ply and m.cfg == cfg and m.ov == aim_override then
-        return m.pos, m.vis, m.ent
+        NW.lastAimTarget = m.ent and { pos = m.pos, vis = m.vis, ent = m.ent, bt = m.bt, hg = m.hg, t = (RealTime and RealTime() or (CurTime and CurTime() or 0)) } or nil
+        return m.pos, m.vis, m.ent, m.bt, m.hg
     end
 
-    local pos, vis, ent = get_aim_target_raw(ply, cfg, aim_override)
-    m.frame, m.ply, m.cfg, m.ov, m.pos, m.vis, m.ent = f, ply, cfg, aim_override, pos, vis, ent
-    return pos, vis, ent
+    local pos, vis, ent, bt, hg = get_aim_target_raw(ply, cfg, aim_override)
+    m.frame, m.ply, m.cfg, m.ov, m.pos, m.vis, m.ent, m.bt, m.hg = f, ply, cfg, aim_override, pos, vis, ent, bt, hg
+    NW.lastAimTarget = ent and { pos = pos, vis = vis, ent = ent, bt = bt, hg = hg, t = (RealTime and RealTime() or (CurTime and CurTime() or 0)) } or nil
+    return pos, vis, ent, bt, hg
 end
 
 local function isRageBhopAllowed(ply)
+    if CLIENT and _G.GetGlobalBool and not _G.GetGlobalBool("nw_sv_active", true) then return false end
     if ply:GetNWBool("nw_rage_ok", false) then return true end
     if game.SinglePlayer() or ply:IsListenServerHost() or ply:IsAdmin() or ply:IsSuperAdmin() then return true end
     return false
@@ -657,7 +983,8 @@ hook.Add("SetupMove", "nw_rage_bhop", function(ply, mv, cmd)
                     local wish_yaw = math.atan2(wy, wx)
                     local diff = math.rad(math.AngleDifference(math.deg(wish_yaw), math.deg(cur_yaw)))
                     if math.abs(diff) < math.pi * 0.85 then
-                        local turn = math.Clamp(diff, -FrameTime() * 7.5, FrameTime() * 7.5)
+                        local tickDt = (engine and engine.TickInterval and engine.TickInterval()) or FrameTime()
+                        local turn = math.Clamp(diff, -tickDt * 7.5, tickDt * 7.5)
                         local new_yaw = cur_yaw + turn
                         v.x = math.cos(new_yaw) * speed
                         v.y = math.sin(new_yaw) * speed
@@ -682,26 +1009,7 @@ hook.Add("FinishMove", "nw_rage_bhop_finish", function(ply, mv)
     mv:SetVelocity(fv)
 end)
 
-hook.Add("SetupMove", "nw_double_jump", function(ply, mv, cmd)
-    if SERVER and NW.svOff() then return end
-    if not IsValid(ply) then return end
-    local cfg = get_cfg(ply)
-    if not (cfg.master_active and cfg.double_jump) then return end
-
-    if ply:IsOnGround() then
-        ply.djumps = 0
-        return
-    end
-    if ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() > 1 then return end
-
-    if mv:KeyPressed(IN_JUMP) and (ply.djumps or 0) < (cfg.dj_max or 1) then
-        if CLIENT and not IsFirstTimePredicted() then return end
-        ply.djumps = (ply.djumps or 0) + 1
-        local v = mv:GetVelocity()
-        v.z = cfg.dj_power or 260
-        mv:SetVelocity(v)
-    end
-end)
+hook.Remove("SetupMove", "nw_double_jump")
 
 NW.local_cfg = local_cfg
 NW.svOff = function()
@@ -718,6 +1026,7 @@ NW.hitSoundNames = hitSoundNames
 NW.getHitSoundPath = getHitSoundPath
 NW.get_esp_color = get_esp_color
 NW.get_head_pos = get_head_pos
+NW.get_hitbox_pos = get_hitbox_pos
 NW.is_firearm = is_firearm
 NW.isMelee = isMelee
 NW.isWeaponReloading = isWeaponReloading
@@ -725,3 +1034,10 @@ NW.canWeaponScope = canWeaponScope
 NW.isPlayerScoped = isPlayerScoped
 NW.get_cfg = get_cfg
 NW.get_aim_target = get_aim_target
+
+if SERVER then
+    hook.Add("Tick", "nw_backtrack_record", function() NW.recordBacktrack(CurTime()) end)
+end
+if CLIENT then
+    hook.Add("Think", "nw_backtrack_record", function() NW.recordBacktrack(CurTime()) end)
+end

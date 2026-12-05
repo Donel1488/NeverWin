@@ -34,34 +34,53 @@ local function customFov(fov)
         end
         return fov
     end
-    if not cvarOn("cl_nw_customfov") then return fov end
+    local kick = NW.hitFlashFovOffset and NW.hitFlashFovOffset() or 0
+    if not cvarOn("cl_nw_customfov") then return math.Clamp(fov + kick, 10, 170) end
     local c = GetConVar("fov_desired")
     local base = c and c:GetFloat() or 90
     if base < 1 then base = 90 end
-    return math.Clamp(cvarFloat("cl_nw_fov_value", 100) * (fov / base), 10, 170)
+    return math.Clamp(cvarFloat("cl_nw_fov_value", 100) * (fov / base) + kick, 10, 170)
+end
+
+local scopeVmModified = setmetatable({}, { __mode = "k" })
+local vmFovModified   = setmetatable({}, { __mode = "k" })
+
+local function restoreScopeViewModels(keepWep)
+    for wep in pairs(scopeVmModified) do
+        if not IsValid(wep) then
+            scopeVmModified[wep] = nil
+        elseif wep ~= keepWep then
+            if wep.nwOrigDrawVM ~= nil then
+                wep.DrawViewModel = wep.nwOrigDrawVM
+                wep.nwOrigDrawVM = nil
+            end
+            if istable(wep.Secondary) and wep.nwOrigScopeHideVM ~= nil then
+                wep.Secondary.ScopeHideVM = wep.nwOrigScopeHideVM
+                wep.nwOrigScopeHideVM = nil
+            end
+            wep.nwScopeVmModified = nil
+            scopeVmModified[wep] = nil
+        end
+    end
 end
 
 local function applyScopeViewModel()
     local ply = LocalPlayer()
-    if not IsValid(ply) then return end
-    local wep = ply:GetActiveWeapon()
-    if not IsValid(wep) then return end
     local want = cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_scope_show_vm")
-    if want then
-        if wep.nwOrigDrawVM == nil and wep.DrawViewModel ~= nil then wep.nwOrigDrawVM = wep.DrawViewModel end
-        if wep.DrawViewModel == false then wep.DrawViewModel = true end
-        if istable(wep.Secondary) and wep.Secondary.ScopeHideVM ~= nil then
-            if wep.nwOrigScopeHideVM == nil then wep.nwOrigScopeHideVM = wep.Secondary.ScopeHideVM end
-            wep.Secondary.ScopeHideVM = false
-        end
-        wep.nwScopeVmModified = true
-    elseif wep.nwScopeVmModified then
-        if wep.nwOrigDrawVM ~= nil then wep.DrawViewModel = wep.nwOrigDrawVM end
-        if istable(wep.Secondary) and wep.nwOrigScopeHideVM ~= nil then
-            wep.Secondary.ScopeHideVM = wep.nwOrigScopeHideVM
-        end
-        wep.nwScopeVmModified = nil
+    local wep = IsValid(ply) and ply.GetActiveWeapon and ply:GetActiveWeapon() or nil
+    if not want or not IsValid(wep) then
+        restoreScopeViewModels(nil)
+        return
     end
+    restoreScopeViewModels(wep)
+    if wep.nwOrigDrawVM == nil and wep.DrawViewModel ~= nil then wep.nwOrigDrawVM = wep.DrawViewModel end
+    if wep.DrawViewModel == false then wep.DrawViewModel = true end
+    if istable(wep.Secondary) and wep.Secondary.ScopeHideVM ~= nil then
+        if wep.nwOrigScopeHideVM == nil then wep.nwOrigScopeHideVM = wep.Secondary.ScopeHideVM end
+        wep.Secondary.ScopeHideVM = false
+    end
+    wep.nwScopeVmModified = true
+    scopeVmModified[wep] = true
 end
 
 if util and util.ScreenShake and not NW.origScreenShake then
@@ -72,41 +91,79 @@ if util and util.ScreenShake and not NW.origScreenShake then
     end
 end
 
+local function restoreVMFovs(keepWep)
+    for wep in pairs(vmFovModified) do
+        if not IsValid(wep) then
+            vmFovModified[wep] = nil
+        elseif wep ~= keepWep then
+            if wep.vmfovOn then
+                wep.ViewModelFOV = wep.vmfovOrig or nil
+                wep.vmfovOrig = nil
+                wep.vmfovOn = nil
+            end
+            vmFovModified[wep] = nil
+        end
+    end
+end
+
 local function applyVMFov()
     local ply = LocalPlayer()
-    if not IsValid(ply) then return end
-    local wep = ply:GetActiveWeapon()
-    if not IsValid(wep) then return end
-
-    if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vmfov") then
-        if wep.vmfovOrig == nil then wep.vmfovOrig = wep.ViewModelFOV or false end
-        wep.ViewModelFOV = cvarFloat("cl_nw_vmfov_value", 70)
-        wep.vmfovOn = true
-    elseif wep.vmfovOn then
-        wep.ViewModelFOV = wep.vmfovOrig or nil
-        wep.vmfovOn = nil
+    local want = cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vmfov")
+    local wep = IsValid(ply) and ply.GetActiveWeapon and ply:GetActiveWeapon() or nil
+    if not want or not IsValid(wep) then
+        restoreVMFovs(nil)
+        return
     end
+    restoreVMFovs(wep)
+    if wep.vmfovOrig == nil then wep.vmfovOrig = wep.ViewModelFOV or false end
+    wep.ViewModelFOV = cvarFloat("cl_nw_vmfov_value", 70)
+    wep.vmfovOn = true
+    vmFovModified[wep] = true
 end
 hook.Add("Think",             "nw_vmfov_think", function() applyVMFov(); applyScopeViewModel() end)
 hook.Add("PreDrawViewModel",  "nw_vmfov_pre",   function() applyVMFov(); applyScopeViewModel() end)
+hook.Add("ShutDown",          "nw_view_restore", function()
+    restoreVMFovs(nil)
+    restoreScopeViewModels(nil)
+end)
+if cvars and cvars.AddChangeCallback then
+    for _, cvn in ipairs({ "cl_nw_panic", "cl_weapon_master_active", "cl_nw_scope_show_vm", "cl_nw_vmfov" }) do
+        cvars.AddChangeCallback(cvn, function()
+            applyVMFov()
+            applyScopeViewModel()
+        end, "nw_view_restore_" .. cvn)
+    end
+end
 
 local vmSwayState = { lastP = nil, lastY = nil, dx = 0, dy = 0, roll = 0, bob = 0 }
+
+local function resetVmSway()
+    vmSwayState.lastP = nil
+    vmSwayState.lastY = nil
+    vmSwayState.dx = 0
+    vmSwayState.dy = 0
+    vmSwayState.roll = 0
+end
 
 local zeroVec = Vector(0, 0, 0)
 local zeroAng = Angle(0, 0, 0)
 
 local plyMeta = FindMetaTable("Player")
-NW.origEyeAngles = NW.origEyeAngles or FindMetaTable("Entity").EyeAngles
+NW.origEyeAngles = NW.origEyeAngles or (plyMeta and plyMeta.EyeAngles) or FindMetaTable("Entity").EyeAngles
 
-function plyMeta:EyeAngles()
-    if NW.silentPrev and NW.lastAA and self == LocalPlayer() then
-        return Angle(NW.lastAA.p, NW.lastAA.y, 0)
+if plyMeta then
+    function plyMeta:EyeAngles()
+        if cvarOn("cl_weapon_master_active") and self == LocalPlayer() then
+            if NW.silentPrev and NW.lastAA then
+                return Angle(NW.lastAA.p, NW.lastAA.y, 0)
+            end
+            local real = NW.realAng
+            if real then
+                return Angle(real.p, real.y, 0)
+            end
+        end
+        return NW.origEyeAngles(self)
     end
-    local real = NW.realAng
-    if real and self == LocalPlayer() then
-        return Angle(real.p, real.y, 0)
-    end
-    return NW.origEyeAngles(self)
 end
 
 local function angDist(a, b)
@@ -126,41 +183,11 @@ function NW.vmAAFix(pos, ang, refPos, refAng)
     return refPos, Angle(real.p, real.y, roll)
 end
 
-local vmDbgLines = nil
-local vmDbgLeft = 0
-
-local function fmtA(a)
-    if not a then return "nil" end
-    return string.format("%.1f,%.1f,%.1f", a.p, a.y, a.r)
-end
-
-local function fmtV(v)
-    if not v then return "nil" end
-    return string.format("%.2f,%.2f,%.2f", v.x, v.y, v.z)
-end
-
-local function vmDebugLog(wep, old_pos, old_ang, pos, ang, rpos, rang)
-    local ply = LocalPlayer()
-    local mode = cvarInt("cl_nw_aa_mode", 0)
-    vmDbgLines[#vmDbgLines + 1] = string.format(
-        "f=%d t=%.3f ft=%.4f wep=%s swepCalc=%s aa=%s spin=%s pitch=%d mode=%d | real=%s lastAA=%s eyeRaw=%s eyePatched=%s | oldAng=%s ang=%s oldPos=%s pos=%s | outAng=%s outPos=%s",
-        FrameNumber(), CurTime(), FrameTime(),
-        IsValid(wep) and wep:GetClass() or "none",
-        tostring(IsValid(wep) and wep.CalcViewModelView ~= nil),
-        tostring(cvarOn("cl_nw_antiaim")), tostring(cvarOn("cl_nw_spinbot")), cvarInt("cl_nw_aa_pitch", 0), mode,
-        fmtA(NW.realAng), fmtA(NW.lastAA), fmtA(NW.origEyeAngles(ply)), fmtA(ply:EyeAngles()),
-        fmtA(old_ang), fmtA(ang), fmtV(old_pos), fmtV(pos),
-        fmtA(rang), fmtV(rpos))
-end
-
-concommand.Add("nw_vmdebug", function()
-    vmDbgLines = {}
-    vmDbgLeft = 120
-    print("[Neverwin] vm debug recording, keep AA on and keep looking around for 2 seconds")
-end)
-
 local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
-    if not cvarOn("cl_weapon_master_active") then return end
+    if not cvarOn("cl_weapon_master_active") then
+        resetVmSway()
+        return
+    end
 
     local aaOn = NW.realAng ~= nil
     if aaOn then pos, ang = NW.vmAAFix(pos, ang, old_pos, old_ang) end
@@ -168,7 +195,11 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
     local noVmRec = cvarOn("cl_nw_vis_novmrecoil")
     local posOn  = cvarOn("cl_nw_vmpos")
     local swayOn = cvarOn("cl_nw_vmsway")
-    local rollv  = cvarFloat("cl_nw_vm_roll", 0)
+    local rollv  = posOn and cvarFloat("cl_nw_vm_roll", 0) or 0
+    local ply = LocalPlayer()
+    if not swayOn or (IsValid(ply) and ply.Alive and not ply:Alive()) then
+        resetVmSway()
+    end
     if not posOn and not swayOn and not noVmRec and rollv == 0 then
         if not aaOn then return end
         return pos, ang
@@ -178,7 +209,6 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
     local newAng = Angle(ang.p, ang.y, ang.r)
 
     if noVmRec then
-        local ply = LocalPlayer()
         if IsValid(ply) and ply.GetViewPunchAngles then
             local punch = ply:GetViewPunchAngles()
             newAng.p = math.Clamp(newAng.p - punch.p, -89, 89)
@@ -194,9 +224,8 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
 
     local totalRoll = rollv
 
-    if swayOn then
+    if swayOn and (not IsValid(ply) or not ply.Alive or ply:Alive()) then
         local ft = math.Clamp(FrameTime(), 0.0005, 0.1)
-        local ply = LocalPlayer()
         local eye = IsValid(ply) and (NW.realAng or ply:EyeAngles()) or newAng
         if not vmSwayState.lastP then
             vmSwayState.lastP, vmSwayState.lastY = eye.p, eye.y
@@ -231,27 +260,27 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
 end
 
 hook.Add("CalcViewModelView", "nw_vmpos_offset", function(wep, vm, old_pos, old_ang, pos, ang)
-    local rpos, rang = vmCalc(wep, vm, old_pos, old_ang, pos, ang)
-
-    if vmDbgLines and vmDbgLeft > 0 then
-        vmDbgLeft = vmDbgLeft - 1
-        vmDebugLog(wep, old_pos, old_ang, pos, ang, rpos, rang)
-        if vmDbgLeft == 0 then
-            file.Write("neverwin_vmdebug.txt", table.concat(vmDbgLines, "\n"))
-            vmDbgLines = nil
-            print("[Neverwin] vm debug saved: garrysmod/data/neverwin_vmdebug.txt")
-            chat.AddText(Color(0, 168, 255), "[Neverwin] ", Color(255, 255, 255), "Debug saved: garrysmod/data/neverwin_vmdebug.txt")
-        end
-    end
-
-    return rpos, rang
-
+    return vmCalc(wep, vm, old_pos, old_ang, pos, ang)
 end)
 
 local inAspectRender = false
 local lastView = nil
 local lastViewFrame = -1
 local curCamTilt = 0
+local aspectView = {}
+
+function NW.inAspectRender()
+    return inAspectRender
+end
+
+local function canUseThirdperson(ply)
+    if not (IsValid(ply) and cvarOn("cl_nw_thirdperson")) then return false end
+    if ply.Alive and not ply:Alive() then return false end
+    if ply.InVehicle and ply:InVehicle() then return false end
+    if ply.GetViewEntity and ply:GetViewEntity() ~= ply then return false end
+    if ply.GetObserverMode and OBS_MODE_NONE and ply:GetObserverMode() ~= OBS_MODE_NONE then return false end
+    return true
+end
 
 local function buildCustomView(ply, pos, angles, fov)
     local base_angles = Angle(angles.p, angles.y, angles.r)
@@ -259,6 +288,7 @@ local function buildCustomView(ply, pos, angles, fov)
     fov = customFov(fov)
     curFov = fov
 
+    angles = Angle(angles.p, angles.y, angles.r)
     local aa_view = false
     if NW.realAng then
         angles = Angle(NW.realAng.p, NW.realAng.y, 0)
@@ -292,7 +322,7 @@ local function buildCustomView(ply, pos, angles, fov)
         curCamTilt = 0
     end
 
-    if cvarOn("cl_nw_thirdperson") and ply:Alive() and not ply:InVehicle() then
+    if canUseThirdperson(ply) then
         local dist = cvarFloat("cl_nw_tp_dist", 100)
         local tr = util.TraceHull({
             start  = pos,
@@ -302,7 +332,8 @@ local function buildCustomView(ply, pos, angles, fov)
             filter = ply,
             mask   = MASK_SOLID_BRUSHONLY,
         })
-        return { origin = tr.HitPos, angles = angles, fov = fov, drawviewer = true }, true
+        local origin = (tr.Hit and tr.HitNormal) and (tr.HitPos + tr.HitNormal * 2) or tr.HitPos
+        return { origin = origin, angles = angles, fov = fov, drawviewer = true }, true
     end
 
     if aa_view or norecoil or tiltApplied then
@@ -346,35 +377,34 @@ hook.Add("RenderScene", "nw_aspect_ratio", function(origin, angles, fov)
         lastViewFrame = FrameNumber()
     end
 
-    local rOrigin = v.changed and v.origin or origin
-    local rAngles = v.changed and v.angles or angles
-    local rFov    = v.changed and v.fov or fov
-    local tp      = v.drawviewer or false
+    local tp = v.drawviewer or false
+    local showVm = (not tp) and (not ply.Alive or ply:Alive())
+        and (not ply.InVehicle or not ply:InVehicle())
+        and (not ply.GetObserverMode or not OBS_MODE_NONE or ply:GetObserverMode() == OBS_MODE_NONE)
+
+    aspectView.origin        = v.changed and v.origin or origin
+    aspectView.angles        = v.changed and v.angles or angles
+    aspectView.fov           = v.changed and v.fov or fov
+    aspectView.x             = 0
+    aspectView.y             = 0
+    aspectView.w             = ScrW()
+    aspectView.h             = ScrH()
+    aspectView.aspect        = asp
+    aspectView.drawviewer    = tp
+    aspectView.drawviewmodel = showVm
+    aspectView.dopostprocess = true
+    aspectView.drawhud       = true
+    aspectView.drawmonitors  = true
 
     inAspectRender = true
-    render.RenderView({
-        origin         = rOrigin,
-        angles         = rAngles,
-        fov            = rFov,
-        x              = 0,
-        y              = 0,
-        w              = ScrW(),
-        h              = ScrH(),
-        aspect         = asp,
-        aspectratio    = asp,
-        drawviewer     = tp,
-        drawviewmodel  = not tp,
-        dopostprocess  = true,
-        drawhud        = true,
-        drawmonitors   = true,
-    })
+    local ok = pcall(render.RenderView, aspectView)
     inAspectRender = false
+    if not ok then return end
     return true
 end)
 
 hook.Add("ShouldDrawLocalPlayer", "weapon_misc_drawself", function(ply)
-    if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_thirdperson")
-        and ply:Alive() and not ply:InVehicle() then
+    if cvarOn("cl_weapon_master_active") and canUseThirdperson(ply) and ply == LocalPlayer() then
         return true
     end
 end)
@@ -390,9 +420,12 @@ hook.Add("Think", "weapon_global_normal_aim", function()
     if target_pos then
         local cur_ang = NW.realAng or ply:EyeAngles()
         local new_ang = (target_pos - ply:GetShootPos()):GetNormalized():Angle()
-        local out = LerpAngle(math.Clamp(FrameTime() * cfg.aimbot_speed, 0, 1), cur_ang, new_ang)
+        local ft = math.Clamp(FrameTime and FrameTime() or 0.016, 0.0005, 0.1)
+        local factor = 1 - math.exp(-math.max(cfg.aimbot_speed or 5, 0.1) * ft)
+        local out = LerpAngle(factor, cur_ang, new_ang)
+        out.p = math.Clamp(out.p, -89, 89)
         if NW.realAng then
-            NW.realAng = Angle(math.Clamp(out.p, -89, 89), out.y, 0)
+            NW.realAng = Angle(out.p, out.y, 0)
         else
             ply:SetEyeAngles(out)
         end

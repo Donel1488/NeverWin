@@ -11,7 +11,7 @@ function NW.customHitSounds()
     return names
 end
 
-local currentChannel, playRequest
+local currentChannel, playRequest, latestPlayed
 function NW.playCustomHit(name, volume, pitch, fallback)
     if name == "" then return false end
     if name:find("[/\\:]") or not audioTypes[name:match("%.([%w]+)$")] then return false end
@@ -19,10 +19,14 @@ function NW.playCustomHit(name, volume, pitch, fallback)
     local request = playRequest
     sound.PlayFile("data/" .. soundDir .. "/" .. name, "noplay noblock", function(channel)
         if not IsValid(channel) then
-            if request == playRequest and fallback then fallback() end
+            if request >= (latestPlayed or 0) and fallback then fallback() end
             return
         end
-        if request ~= playRequest then channel:Stop() return end
+        if request < (latestPlayed or 0) then
+            if channel.Stop then channel:Stop() end
+            return
+        end
+        latestPlayed = request
         if IsValid(currentChannel) then currentChannel:Stop() end
         currentChannel = channel
         channel:SetVolume(volume)

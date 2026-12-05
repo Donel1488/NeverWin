@@ -4,6 +4,11 @@ local held, memo, budgetTick, used = nil, nil, -1, 0
 local sets = {[0]={"head"}, [1]={"chest"}, [2]={"stomach"}, [3]={"head","chest","stomach"}, [4]={"head","chest","stomach"}}
 
 local groups = {head=1, chest=2, stomach=3}
+local function addAimPoint(points, point, lead)
+    if lead then points[#points+1] = point + lead end
+    points[#points+1] = point
+end
+
 local function hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
     local points = {}
     if ent.GetHitBoxCount and ent.GetHitBoxHitGroup and ent.GetHitBoxBounds
@@ -20,7 +25,8 @@ local function hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
                     local half = (hi-lo)*0.5
                     local center = matrix*localCenter
                     local predicted = NW.leadPos(ply, ent, center)
-                    points[#points+1] = predicted
+                    local lead = predicted ~= center and (predicted-center) or nil
+                    addAimPoint(points, center, lead)
                     if quality > 0 then
                         local inverse = matrix:GetInverse()
                         if inverse then
@@ -37,8 +43,8 @@ local function hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
                                 end
                                 if distance < math.huge then
                                     local offset = d*(distance*scale)
-                                    points[#points+1] = matrix*(localCenter+offset)+(predicted-center)
-                                    points[#points+1] = matrix*(localCenter-offset)+(predicted-center)
+                                    addAimPoint(points, matrix*(localCenter+offset), lead)
+                                    addAimPoint(points, matrix*(localCenter-offset), lead)
                                 end
                             end
                         end
@@ -47,7 +53,12 @@ local function hitboxPoints(ply, ent, box, from, quality, scale, bonePosition)
             end
         end
     end
-    if #points == 0 then points[1] = NW.leadPos(ply, ent, bonePosition(ent, box)) end
+    if #points == 0 then
+        local center = bonePosition(ent, box)
+        local predicted = NW.leadPos(ply, ent, center)
+        if predicted ~= center then points[1] = predicted end
+        points[#points+1] = center
+    end
     return points
 end
 
@@ -57,7 +68,7 @@ local function eligible(ply, ent, cfg)
         return cfg.target_players and ent:GetObserverMode() == OBS_MODE_NONE
             and (ply:Team() == TEAM_UNASSIGNED or ent:Team() ~= ply:Team())
     end
-    return ent:IsNPC() and cfg.target_npcs
+    return ((ent.IsNPC and ent:IsNPC()) or (ent.IsNextBot and ent:IsNextBot())) and cfg.target_npcs
 end
 
 function NW.scanRage(ply, cfg, forward, bonePosition)
@@ -83,7 +94,7 @@ function NW.scanRage(ply, cfg, forward, bonePosition)
         tostring(cfg.target_players),tostring(cfg.target_npcs),tostring(on("cl_nw_aim_predict")),minDmg}, ":")
     if memo and memo.tick == tick and memo.ply == ply and memo.weapon == weapon and memo.key == key
         and memo.from == from and memo.forward == forward then
-        if not memo.ent or eligible(ply, memo.ent, cfg) then return memo.pos, memo.ent ~= nil, memo.ent end
+        if not memo.ent or eligible(ply, memo.ent, cfg) then return memo.pos, memo.ent ~= nil, memo.ent, memo.bt, memo.hg end
     end
     if used >= limit then
         NW.rageState = {time=RealTime(), traces=used, budget=limit, candidates=0, ms=0, limited=true, weapon=weapon}
@@ -145,12 +156,28 @@ function NW.scanRage(ply, cfg, forward, bonePosition)
         end
         if target then break end
     end
+    local usedBt, usedHg = false, nil
+    if not target and cfg.backtrack and NW.findBestBacktrack then
+        for _, item in ipairs(candidates) do
+            if used >= limit then break end
+            local btPos, _, btVis, _, btHb = NW.findBestBacktrack(ply, cfg, from, forward, item.ent, boxes, CurTime())
+            if btPos and btVis then
+                local hgId = groups[btHb] or 2
+                local dmgOk = (not NW.damageAllows)
+                    or NW.damageAllows(ply, weapon, item.ent, { Entity = item.ent, HitPos = btPos, HitGroup = hgId })
+                if dmgOk then
+                    result, target, selected, usedBt, usedHg = btPos, item.ent, btHb, true, hgId
+                    break
+                end
+            end
+        end
+    end
     held = target
     memo = {tick=tick,ply=ply,weapon=weapon,key=key,from=Vector(from.x,from.y,from.z),
-        forward=Vector(forward.x,forward.y,forward.z),pos=result,ent=target}
+        forward=Vector(forward.x,forward.y,forward.z),pos=result,ent=target,bt=usedBt,hg=usedHg}
     NW.rageState = {time=RealTime(), traces=used, budget=limit, candidates=visited, box=selected, entity=target,
         ms=(SysTime()-started)*1000, limited=used>=limit, weapon=weapon}
-    return result, target ~= nil, target
+    return result, target ~= nil, target, usedBt, usedHg
 end
 
 function NW.drawCenterDiagnostics(ply, drawRow)

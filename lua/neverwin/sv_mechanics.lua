@@ -14,7 +14,11 @@ local hook = setmetatable({
 }, { __index = _G.hook })
 
 if SetGlobalBool then SetGlobalBool("nw_sv_active", svOn:GetBool()) end
-timer.Create("nw_sv_alive", 1, 0, function() SetGlobalBool("nw_sv_active", svOn:GetBool()) end)
+if cvars and cvars.AddChangeCallback then
+    cvars.AddChangeCallback("nw_sv_enabled", function(_, _, new)
+        if SetGlobalBool then SetGlobalBool("nw_sv_active", tonumber(new) ~= 0) end
+    end, "nw_sv_enabled_cb")
+end
 
 local dtRecharge = CreateConVar("nw_sv_doubletap_recharge", "0.6", FCVAR_ARCHIVE, "Seconds between double taps", 0.1, 5)
 
@@ -135,59 +139,36 @@ hook.Add("StartCommand", "weapon_server_mechanics", function(ply, cmd)
     local wep = ply:GetActiveWeapon()
     if not IsValid(wep) then return end
 
-    if cfg.infinite_ammo and wep:Clip1() >= 0 then
-        local max_clip = wep:GetMaxClip1() > 0 and wep:GetMaxClip1() or 30
-        if wep:Clip1() < max_clip then wep:SetClip1(max_clip) end
-    end
+    if is_firearm(wep) and not isReloadingServer(wep, cmd) then
+        if cfg.infinite_ammo and wep:Clip1() >= 0 then
+            local max_clip = wep:GetMaxClip1() > 0 and wep:GetMaxClip1() or 30
+            if wep:Clip1() < max_clip then wep:SetClip1(max_clip) end
+        end
 
-    if cfg.rapidfire and cmd:KeyDown(IN_ATTACK) then
-        if wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() > CurTime() then
-            wep:SetNextPrimaryFire(CurTime())
+        if cfg.rapidfire and cmd:KeyDown(IN_ATTACK) then
+            local now = CurTime()
+            if wep.GetNextPrimaryFire and wep:GetNextPrimaryFire() > now then
+                resetFireCooldown(ply, wep, now)
+            end
         end
     end
 
     doubleTapStep(ply, wep, cmd, cfg)
-
-    if cfg.autoknife and not cfg.cs_mode and isMelee(wep) and (not wep.GetNextPrimaryFire or wep:GetNextPrimaryFire() <= CurTime()) then
-        local shoot = ply:GetShootPos()
-        local range = cfg.knife_range or 70
-        local best, best_d
-        local my_team = ply:Team()
-
-        for _, ent in ipairs(getTargets()) do
-            if IsValid(ent) and ent ~= ply and ent:Health() > 0 and not ent:GetNoDraw() then
-                local is_ply = ent:IsPlayer()
-                local ok = (is_ply and cfg.target_players) or (not is_ply and cfg.target_npcs)
-                if ok and is_ply then
-                    if ent:GetObserverMode() ~= OBS_MODE_NONE
-                        or (my_team ~= TEAM_UNASSIGNED and ent:Team() == my_team) then
-                        ok = false
-                    end
-                end
-                if ok then
-                    local p = ent:NearestPoint(shoot)
-                    local d = shoot:Distance(p)
-                    if d <= range and (not best_d or d < best_d) then
-                        local tr = util.TraceLine({ start = shoot, endpos = p, filter = ply, mask = MASK_SHOT })
-                        if tr.Entity == ent or not tr.Hit then best, best_d = ent, d end
-                    end
-                end
-            end
-        end
-
-        if best then
-            cmd:SetViewAngles((best:WorldSpaceCenter() - shoot):Angle())
-            cmd:AddKey(IN_ATTACK)
-        end
-    end
 end)
 
+local tracerCache = nil
+function NW.invalidateTracerCache()
+    tracerCache = nil
+end
+
 local function tracerRecipients()
+    if tracerCache then return tracerCache end
     local list = {}
     for _, p in ipairs(player.GetAll()) do
         local c = playerCfg[p]
         if c and c.master_active and (c.bullet_tracers or c.impacts) then list[#list + 1] = p end
     end
+    tracerCache = list
     return list
 end
 
@@ -249,9 +230,85 @@ local function finishShot(ply, shot)
     net.Send(ply)
 end
 
+local btMode = CreateConVar("nw_sv_backtrack", "1", FCVAR_ARCHIVE, "Backtrack: 0 = off, 1 = admins and host only, 2 = everyone", 0, 2)
+
+local function backtrackAllowed(ply)
+    if not NW.serverAllowed(ply) then return false end
+    local mode = btMode:GetInt()
+    if mode >= 2 then return true end
+    if mode <= 0 then return false end
+    return ply:IsAdmin() or ply:IsSuperAdmin() or ply:IsListenServerHost() or game.SinglePlayer()
+end
+
+function NW.findBacktrackRayHit(shooter, src, dir, cfg, now)
+    if not IsValid(shooter) or not src or not dir then return nil end
+    local dlen = math.sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z)
+    if dlen < 0.001 then return nil end
+    local dx, dy, dz = dir.x / dlen, dir.y / dlen, dir.z / dlen
+    local myTeam = shooter.Team and shooter:Team() or TEAM_UNASSIGNED
+    local maxMs = (cfg and cfg.backtrack_ms) or 200
+    now = now or CurTime()
+
+    local bestEnt, bestRec, bestPos, bestHg, bestHb, bestScore
+    for _, ent in ipairs(getTargets()) do
+        if IsValid(ent) and ent ~= shooter and ent:Health() > 0 and (not ent.GetNoDraw or not ent:GetNoDraw()) then
+            local isPly = ent.IsPlayer and ent:IsPlayer()
+            local isNpc = ent.IsNPC and ent:IsNPC()
+            local ok = (isPly and (not cfg or cfg.target_players ~= false)) or (isNpc and (not cfg or cfg.target_npcs ~= false))
+            if ok and isPly then
+                if (ent.GetObserverMode and ent:GetObserverMode() ~= OBS_MODE_NONE)
+                    or (myTeam ~= TEAM_UNASSIGNED and ent.Team and ent:Team() == myTeam) then
+                    ok = false
+                end
+            end
+            if ok then
+                local recs = NW.getBacktrackRecords and NW.getBacktrackRecords(ent, maxMs, now, 0) or {}
+                for _, rec in ipairs(recs) do
+                    local pts = {
+                        { rec.head,    11, HITGROUP_HEAD or 1,    "head" },
+                        { rec.chest,   15, HITGROUP_CHEST or 2,   "chest" },
+                        { rec.stomach, 15, HITGROUP_STOMACH or 3, "stomach" },
+                    }
+                    for _, item in ipairs(pts) do
+                        local pt, rad, hg, hb = item[1], item[2], item[3], item[4]
+                        if pt then
+                            local vx, vy, vz = pt.x - src.x, pt.y - src.y, pt.z - src.z
+                            local along = vx * dx + vy * dy + vz * dz
+                            if along > 0 then
+                                local px, py, pz = vx - dx * along, vy - dy * along, vz - dz * along
+                                local perp = math.sqrt(px * px + py * py + pz * pz)
+                                if perp <= rad then
+                                    local tr = util.TraceLine({
+                                        start  = src,
+                                        endpos = pt,
+                                        filter = { shooter, ent },
+                                        mask   = MASK_SHOT,
+                                    })
+                                    if not tr.Hit or (tr.Fraction or 0) >= 0.96 then
+                                        local score = perp - (hg == (HITGROUP_HEAD or 1) and 1.5 or 0)
+                                        if not bestScore or score < bestScore then
+                                            bestScore = score
+                                            bestEnt, bestRec, bestPos, bestHg, bestHb = ent, rec, pt, hg, hb
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if not bestEnt then return nil end
+    return { ent = bestEnt, rec = bestRec, pos = bestPos, hg = bestHg, hb = bestHb }
+end
+
 hook.Add("EntityFireBullets", "weapon_global_bullet_hook", function(ent, data)
     local modified = false
     local shot
+    local btDeferred = nil
+    local btApplied = false
 
     if IsValid(ent) and ent:IsPlayer() then
         local now = CurTime()
@@ -264,7 +321,7 @@ hook.Add("EntityFireBullets", "weapon_global_bullet_hook", function(ent, data)
         local cfg = get_cfg(ent)
         if cfg.master_active then
             local target_pos, is_vis, target_ent = get_aim_target(ent, cfg)
-            local redirectBonus = ent.dtBonusActive and cfg.aimbot_toggle and not cfg.cs_mode
+            local redirectBonus = ent.dtBonusActive and cfg.aimbot_toggle and cfg.aimbot_mode ~= 1 and not cfg.cs_mode
             if cfg.aimbot_toggle and (cfg.aimbot_mode == 2 or redirectBonus) and target_pos and is_vis then
                 data.Dir = (target_pos - data.Src):GetNormalized()
                 if cfg.norecoil then data.Spread = Vector(0, 0, 0) end
@@ -272,6 +329,35 @@ hook.Add("EntityFireBullets", "weapon_global_bullet_hook", function(ent, data)
             elseif cfg.norecoil then
                 data.Spread = Vector(0, 0, 0)
                 modified = true
+            end
+
+            if cfg.backtrack and backtrackAllowed(ent) then
+                local shootDir = data.Dir:GetNormalized()
+                local liveTr = util.TraceLine({
+                    start  = data.Src,
+                    endpos = data.Src + shootDir * 32768,
+                    filter = ent,
+                    mask   = MASK_SHOT,
+                })
+                local liveTarget = IsValid(liveTr.Entity) and (liveTr.Entity:IsPlayer() or liveTr.Entity:IsNPC()) and liveTr.Entity:Health() > 0
+                if not liveTarget then
+                    local btHit = NW.findBacktrackRayHit(ent, data.Src, shootDir, cfg, now)
+                    if btHit and IsValid(btHit.ent) then
+                        local livePt = (NW.get_hitbox_pos and NW.get_hitbox_pos(btHit.ent, btHit.hb)) or btHit.ent:WorldSpaceCenter()
+                        local liveVisTr = util.TraceLine({
+                            start  = data.Src,
+                            endpos = livePt,
+                            filter = ent,
+                            mask   = MASK_SHOT,
+                        })
+                        if liveVisTr.Entity == btHit.ent or not liveVisTr.Hit then
+                            data.Dir = (livePt - data.Src):GetNormalized()
+                            modified = true
+                        else
+                            btDeferred = btHit
+                        end
+                    end
+                end
             end
 
             if cfg.miss_log and not cfg.cs_mode and target_pos and IsValid(target_ent) then
@@ -286,11 +372,34 @@ hook.Add("EntityFireBullets", "weapon_global_bullet_hook", function(ent, data)
     end
 
     local recipients = tracerRecipients()
-    if #recipients > 0 or shot then
+    if #recipients > 0 or shot or btDeferred then
         local old_cb = data.Callback
         data.Callback = function(att, tr, dmginfo)
             local ret
             if old_cb then ret = old_cb(att, tr, dmginfo) end
+
+            if btDeferred and not btApplied then
+                btApplied = true
+                local tgt = btDeferred.ent
+                if tr.Entity ~= tgt and IsValid(tgt) and tgt:Health() > 0 and DamageInfo then
+                    local baseDmg = (dmginfo and dmginfo:GetDamage() > 0 and dmginfo:GetDamage())
+                        or (data.Damage and data.Damage > 0 and data.Damage)
+                        or 25
+                    if btDeferred.hg == (HITGROUP_HEAD or 1) then
+                        baseDmg = baseDmg * 2
+                    end
+                    local d = DamageInfo()
+                    d:SetDamage(baseDmg)
+                    d:SetDamageType(DMG_BULLET or 2)
+                    d:SetAttacker(ent)
+                    local wep = ent.GetActiveWeapon and ent:GetActiveWeapon() or nil
+                    d:SetInflictor(IsValid(wep) and wep or ent)
+                    d:SetDamagePosition(btDeferred.pos)
+                    tgt.lastHitgroup = btDeferred.hg
+                    tgt:TakeDamageInfo(d)
+                    if shot then shot.hit = true end
+                end
+            end
 
             if #recipients > 0 then
                 local hitTarget = IsValid(tr.Entity) and (tr.Entity:IsPlayer() or tr.Entity:IsNPC())
@@ -327,7 +436,7 @@ local function fxApply(rag, kind)
         rag:Dissolve(0, 1)
     elseif kind == 2 then
         rag:Ignite(8, 0)
-    elseif kind == 3 then
+    elseif kind == 3 or kind == 5 then
         rag:SetColor(Color(140, 190, 255))
         for i = 0, rag:GetPhysicsObjectCount() - 1 do
             local ph = rag:GetPhysicsObjectNum(i)
@@ -415,17 +524,22 @@ end)
 
 hook.Add("PostEntityTakeDamage", "nw_hurt_hook", function(ent, dmginfo, took)
     if not took or not ent:IsPlayer() or ent:IsBot() then return end
+    if not get_cfg(ent).master_active then return end
 
-    local dmg = math.Round(dmginfo:GetDamage())
-    if dmg <= 0 then return end
-    if get_cfg(ent).cs_mode then return end
+    local rawDmg = dmginfo:GetDamage()
+    if rawDmg <= 0 then return end
+    local dmg = math.max(1, math.Round(rawDmg))
 
     local att = dmginfo:GetAttacker()
+    if IsValid(att) and not att:IsPlayer() and att.GetOwner then
+        local own = att:GetOwner()
+        if IsValid(own) and own:IsPlayer() then att = own end
+    end
     local has_att = IsValid(att) and att ~= ent and not att:IsWorld()
     local is_ply = has_att and att:IsPlayer()
 
     local pos, has_dir = nil, false
-    if has_att and (is_ply or att:IsNPC()) then
+    if has_att and (is_ply or att:IsNPC() or (att.IsNextBot and att:IsNextBot())) then
         pos, has_dir = att:GetPos(), true
     else
         local dp = dmginfo:GetDamagePosition()
@@ -434,12 +548,15 @@ hook.Add("PostEntityTakeDamage", "nw_hurt_hook", function(ent, dmginfo, took)
         end
     end
 
-    net.Start("nw_hurt", true)
+    local isBullet = (not dmginfo.IsBulletDamage) or dmginfo:IsBulletDamage()
+    local hg = isBullet and (ent.LastHitGroup and ent:LastHitGroup() or 0) or 0
+
+    net.Start("nw_hurt")
         net.WriteBool(has_dir)
         net.WriteBool(is_ply)
         net.WriteString(has_att and (is_ply and att:Nick() or att:GetClass()) or "world")
         net.WriteUInt(math.Clamp(dmg, 0, 65535), 16)
-        net.WriteUInt(ent:LastHitGroup(), 4)
+        net.WriteUInt(hg, 4)
         if has_dir then net.WriteVector(pos) end
     net.Send(ent)
 end)
@@ -447,21 +564,47 @@ end)
 hook.Add("PostEntityTakeDamage", "nw_hitsound_hook", function(ent, dmginfo, took)
     if not took then return end
     local is_ply = ent:IsPlayer()
-    if not (is_ply or ent:IsNPC()) then return end
+    local is_npc = ent:IsNPC() or (ent.IsNextBot and ent:IsNextBot())
+    if not (is_ply or is_npc) then return end
+
+    local rawDmg = dmginfo:GetDamage()
+    if rawDmg <= 0 then return end
+    local dmg = math.max(1, math.Round(rawDmg))
 
     local att = dmginfo:GetAttacker()
+    if IsValid(att) and not att:IsPlayer() and att.GetOwner then
+        local own = att:GetOwner()
+        if IsValid(own) and own:IsPlayer() then att = own end
+    end
     if not (IsValid(att) and att:IsPlayer()) or att == ent then return end
-    if get_cfg(att).cs_mode then return end
+    if not get_cfg(att).master_active then return end
 
-    local hg = is_ply and ent:LastHitGroup() or (ent.lastHitgroup or 0)
+    local isBullet = (not dmginfo.IsBulletDamage) or dmginfo:IsBulletDamage()
+    local hg = isBullet and (is_ply and (ent.LastHitGroup and ent:LastHitGroup() or 0) or (ent.lastHitgroup or 0)) or 0
+    local dp = dmginfo:GetDamagePosition()
+    local hasPos = dp ~= nil and (dp.x ~= 0 or dp.y ~= 0 or dp.z ~= 0)
+    local hitPos = hasPos and dp or (ent.WorldSpaceCenter and ent:WorldSpaceCenter() or ent:GetPos())
 
-    net.Start("nw_hitsound", true)
+    local dead = ent:Health() <= 0
+    local kill = false
+    if dead then
+        local tickNow = (engine and engine.TickCount and engine.TickCount()) or CurTime()
+        if ent.nwKillTick ~= tickNow then
+            ent.nwKillTick = tickNow
+            kill = true
+        end
+    end
+
+    net.Start("nw_hitsound")
         net.WriteUInt(hg, 4)
-        net.WriteBool(ent:Health() <= 0)
-        net.WriteUInt(math.Clamp(math.Round(dmginfo:GetDamage()), 0, 65535), 16)
-        net.WriteUInt(math.Clamp(ent:Health(), 0, 65535), 16)
+        net.WriteBool(kill)
+        net.WriteUInt(math.Clamp(dmg, 0, 65535), 16)
+        net.WriteUInt(math.Clamp(math.max(0, ent:Health()), 0, 65535), 16)
         net.WriteBool(is_ply)
         net.WriteString(is_ply and ent:Nick() or ent:GetClass())
+        net.WriteUInt(math.Clamp(ent:EntIndex(), 0, 65535), 16)
+        net.WriteBool(hitPos ~= nil)
+        if hitPos ~= nil then net.WriteVector(hitPos) end
     net.Send(att)
 end)
 

@@ -126,10 +126,12 @@ local function loadConfig(name)
     if data.cl_nw_hitsound_type ~= nil and data.cl_nw_hitsound_file == nil then
         data.cl_nw_hitsound_file = ""
     end
+    NW._loadingConfig = true
     for cv, val in pairs(data) do
         local c = cfg_allowed[cv] and GetConVar(cv)
         if c then c:SetString(tostring(val)) end
     end
+    NW._loadingConfig = nil
     if type(data._custom_binds) == "string" and NW.importCustomBinds then
         NW.importCustomBinds(data._custom_binds)
     end
@@ -154,26 +156,306 @@ local function deleteConfig(name)
     return true
 end
 
+local function canonicalValue(raw)
+    local s = tostring(raw or "")
+    if string.match(s, "^%-?%d+$") or string.match(s, "^%-?%d+%.%d+$") then
+        local n = tonumber(s)
+        if n and n == n and n ~= math.huge and n ~= -math.huge then
+            if math.abs(n) < 1e-9 then return "0" end
+            if math.floor(n) == n and math.abs(n) < 1e12 then
+                return string.format("%.0f", n)
+            end
+            local f = string.gsub(string.gsub(s, "(%.%d-)0+$", "%1"), "%.$", "")
+            if f == "-0" then f = "0" end
+            return f
+        end
+    end
+    return s
+end
+
+local function valuesSameAsDefault(val, def)
+    if val == def then return true end
+    local cv, cd = canonicalValue(val), canonicalValue(def)
+    if cv == cd then return true end
+    local nv, nd = tonumber(cv), tonumber(cd)
+    if nv and nd and nv == nv and nd == nd and nv ~= math.huge and nv ~= -math.huge and nd ~= math.huge and nd ~= -math.huge then
+        return math.abs(nv - nd) < 1e-5
+    end
+    return false
+end
+
+local function writeVarint(buf, n)
+    n = math.floor(n)
+    if n < 0 then n = 0 end
+    while n >= 128 do
+        buf[#buf + 1] = string.char((n % 128) + 128)
+        n = math.floor(n / 128)
+    end
+    buf[#buf + 1] = string.char(n)
+end
+
+local function readVarint(s, pos)
+    local result, mul = 0, 1
+    for _ = 1, 5 do
+        local b = string.byte(s, pos)
+        if not b then return nil end
+        pos = pos + 1
+        if b < 128 then return result + b * mul, pos end
+        result = result + (b - 128) * mul
+        mul = mul * 128
+    end
+    return nil
+end
+
+local function encodeTypedVal(valStr, allowBoolFlip, defCanon)
+    if allowBoolFlip and ((defCanon == "0" and valStr == "1") or (defCanon == "1" and valStr == "0")) then
+        return 0, ""
+    end
+    if not allowBoolFlip and valStr == "1" then
+        return 0, ""
+    end
+    if string.match(valStr, "^%d+$") then
+        local iv = tonumber(valStr)
+        if iv and iv >= 0 and iv <= 255 then
+            return 1, string.char(iv)
+        end
+        if iv and iv >= 256 and iv <= 32767 then
+            return 2, string.char(math.floor(iv / 256), iv % 256)
+        end
+    end
+    if string.match(valStr, "^%-?%d+%.?%d*$") then
+        local fv = tonumber(valStr)
+        if fv and fv == fv and fv ~= math.huge and fv ~= -math.huge then
+            local h = math.floor(fv * 100 + (fv >= 0 and 0.5 or -0.5))
+            if h >= -16384 and h <= 16383 and math.abs(fv - h / 100) < 1e-6 then
+                local packed = 32768 + (h + 16384)
+                return 2, string.char(math.floor(packed / 256), packed % 256)
+            end
+        end
+    end
+    if #valStr > 160 then return nil end
+    return 3, string.char(#valStr) .. valStr
+end
+
+local function decodeTypedVal(s, pos, tag, defCanon, isBind)
+    if tag == 0 then
+        if isBind then return "1", pos end
+        return (defCanon == "0" and "1" or "0"), pos
+    elseif tag == 1 then
+        local b = string.byte(s, pos)
+        if not b then return nil end
+        return tostring(b), pos + 1
+    elseif tag == 2 then
+        local hi, lo = string.byte(s, pos, pos + 1)
+        if not hi or not lo then return nil end
+        local u16 = hi * 256 + lo
+        if u16 < 32768 then return tostring(u16), pos + 2 end
+        local h = (u16 - 32768) - 16384
+        return canonicalValue(string.format("%.2f", h / 100)), pos + 2
+    elseif tag == 3 then
+        local len = string.byte(s, pos)
+        if not len or len > 160 or pos + len > #s then return nil end
+        return string.sub(s, pos + 1, pos + len), pos + 1 + len
+    end
+    return nil
+end
+
+local BIND_KIND_TO_ID = { toggle = 0, slider = 1, combo = 2 }
+local ID_TO_BIND_KIND = { [0] = "toggle", [1] = "slider", [2] = "combo" }
+
 local function exportConfig()
-    local data = {}
-    for _, cv in ipairs(allCvars) do
+    local buf = {}
+    local nameToIdx = {}
+    local prevIdx = 0
+    for i, cv in ipairs(allCvars) do
+        nameToIdx[cv] = i
         local c = GetConVar(cv)
         if c then
             local value = persistentValue(cv, c)
-            if value ~= c:GetDefault() then data[cv] = value end
+            local def = c:GetDefault()
+            if not valuesSameAsDefault(value, def) then
+                local cvStr = canonicalValue(value)
+                local defStr = canonicalValue(def)
+                local tag, vbytes = encodeTypedVal(cvStr, true, defStr)
+                if tag ~= nil then
+                    local delta = i - prevIdx
+                    prevIdx = i
+                    writeVarint(buf, delta * 4 + tag)
+                    if vbytes ~= "" then buf[#buf + 1] = vbytes end
+                end
+            end
         end
     end
+
     if NW.exportCustomBinds and NW.customBinds and #NW.customBinds > 0 then
         local serialized = NW.exportCustomBinds()
-        if serialized ~= "" then data._custom_binds = serialized end
+        if type(serialized) == "string" and serialized ~= "" then
+            local bindList = {}
+            for token in string.gmatch(serialized, "[^;]+") do
+                local bcv, bkd, bky, bmd, bvl, bsh = string.match(token, "^([^|]+)|([^|]+)|(-?%d+)|(%d+)|([^|]+)|(%d+)$")
+                if bcv and bky then
+                    bindList[#bindList + 1] = {
+                        cv = bcv, kd = bkd,
+                        ky = math.max(0, math.floor(tonumber(bky) or 0)),
+                        md = (tonumber(bmd) == 1) and 1 or 0,
+                        vl = canonicalValue(bvl),
+                        sh = (tonumber(bsh) ~= 0) and 1 or 0,
+                    }
+                end
+            end
+            if #bindList > 0 then
+                buf[#buf + 1] = "\0"
+                writeVarint(buf, #bindList)
+                for _, b in ipairs(bindList) do
+                    local cidx = nameToIdx[b.cv] or 0
+                    if #b.cv > 160 then cidx = 0 end
+                    writeVarint(buf, cidx)
+                    if cidx == 0 then
+                        local cname = string.sub(b.cv, 1, 160)
+                        buf[#buf + 1] = string.char(#cname)
+                        buf[#buf + 1] = cname
+                    end
+                    local kcode = BIND_KIND_TO_ID[b.kd]
+                    if kcode == nil then kcode = 3 end
+                    local vtag, vbytes = encodeTypedVal(b.vl, false, nil)
+                    if vtag == nil then
+                        vtag = 3
+                        local s = string.sub(b.vl, 1, 160)
+                        vbytes = string.char(#s) .. s
+                    end
+                    local meta = kcode + (b.md == 1 and 4 or 0) + (b.sh == 1 and 8 or 0) + (vtag * 16)
+                    buf[#buf + 1] = string.char(meta)
+                    writeVarint(buf, b.ky)
+                    if kcode == 3 then
+                        local kstr = string.sub(b.kd, 1, 64)
+                        buf[#buf + 1] = string.char(#kstr)
+                        buf[#buf + 1] = kstr
+                    end
+                    if vbytes ~= "" then buf[#buf + 1] = vbytes end
+                end
+            end
+        end
     end
-    local json = codec(util.TableToJSON, data)
-    if type(json) ~= "string" or #json > MAX_CONFIG_SIZE then return nil end
-    local packed = codec(util.Compress, json)
-    if type(packed) ~= "string" or #packed == 0 then return nil end
-    local encoded = codec(util.Base64Encode, packed, true)
-    if type(encoded) ~= "string" or #encoded == 0 or #encoded + 4 > 100000 then return nil end
-    return "NW1:" .. encoded
+
+    local raw = table.concat(buf)
+    if #raw > MAX_CONFIG_SIZE then return nil end
+
+    local flags, body = 0, raw
+    if util and util.Compress and #raw > 0 then
+        local compressed = codec(util.Compress, raw)
+        if type(compressed) == "string" and #compressed > 0 and #compressed < #raw then
+            flags = 1
+            body = compressed
+        end
+    end
+
+    local encoded = codec(util.Base64Encode, string.char(flags) .. body, true)
+    if type(encoded) ~= "string" then return nil end
+    encoded = string.gsub(string.gsub(encoded, "%s+", ""), "=+$", "")
+    if #encoded == 0 or #encoded + 4 > 100000 then return nil end
+    return "NW2:" .. encoded
+end
+
+local function decodeNW2(b64)
+    b64 = string.gsub(b64, "%s+", "")
+    local rem = #b64 % 4
+    if b64 == "" or rem == 1 then return nil end
+    if rem == 2 then b64 = b64 .. "==" elseif rem == 3 then b64 = b64 .. "=" end
+
+    local packed = codec(util.Base64Decode, b64)
+    if type(packed) ~= "string" or #packed < 1 then return nil end
+
+    local flags = string.byte(packed, 1)
+    local body = string.sub(packed, 2)
+    local stream
+    if flags == 0 then
+        stream = body
+    elseif flags == 1 then
+        if #body == 0 then return nil end
+        stream = codec(util.Decompress, body, MAX_CONFIG_SIZE)
+    else
+        return nil
+    end
+    if type(stream) ~= "string" or #stream > MAX_CONFIG_SIZE then return nil end
+
+    local data = {}
+    local bindTokens = {}
+    local pos, len, prevIdx = 1, #stream, 0
+    local hasBinds = false
+
+    while pos <= len do
+        local code, nextPos = readVarint(stream, pos)
+        if not code then return nil end
+        pos = nextPos
+        if code == 0 then
+            hasBinds = true
+            break
+        end
+        local tag = code % 4
+        local delta = math.floor(code / 4)
+        if delta < 1 then return nil end
+        local idx = prevIdx + delta
+        prevIdx = idx
+        local cv = allCvars[idx]
+        if cv then cv = NW.configKey(cv) end
+        local c = cv and GetConVar(cv)
+        local defCanon = c and canonicalValue(c:GetDefault()) or "0"
+        local val
+        val, pos = decodeTypedVal(stream, pos, tag, defCanon, false)
+        if val == nil then return nil end
+        if cv and cfg_allowed[cv] then data[cv] = val end
+    end
+
+    if hasBinds then
+        local bindCount, nextPos = readVarint(stream, pos)
+        if not bindCount or bindCount > 256 then return nil end
+        pos = nextPos
+        for _ = 1, bindCount do
+            local cidx, p1 = readVarint(stream, pos)
+            if not cidx then return nil end
+            pos = p1
+            local bcv
+            if cidx == 0 then
+                local clen = string.byte(stream, pos)
+                if not clen or clen == 0 or clen > 160 or pos + clen > len then return nil end
+                bcv = string.sub(stream, pos + 1, pos + clen)
+                pos = pos + 1 + clen
+            else
+                bcv = allCvars[cidx]
+            end
+            local meta = string.byte(stream, pos)
+            if not meta then return nil end
+            pos = pos + 1
+            local kcode = meta % 4
+            local bmd = (math.floor(meta / 4) % 2 == 1) and 1 or 0
+            local bsh = (math.floor(meta / 8) % 2 == 1) and 1 or 0
+            local vtag = math.floor(meta / 16) % 4
+            local bky, p2 = readVarint(stream, pos)
+            if not bky then return nil end
+            pos = p2
+            local bkd = ID_TO_BIND_KIND[kcode]
+            if not bkd then
+                local klen = string.byte(stream, pos)
+                if not klen or klen == 0 or klen > 64 or pos + klen > len then return nil end
+                bkd = string.sub(stream, pos + 1, pos + klen)
+                pos = pos + 1 + klen
+            end
+            local bvl
+            bvl, pos = decodeTypedVal(stream, pos, vtag, nil, true)
+            if bvl == nil then return nil end
+            if bcv and bcv ~= "" then
+                bcv = string.gsub(NW.configKey(bcv), "[|;]", "")
+                bkd = string.gsub(bkd, "[|;]", "")
+                bvl = string.gsub(tostring(bvl), "[|;]", "")
+                bindTokens[#bindTokens + 1] = string.format("%s|%s|%d|%d|%s|%d", bcv, bkd, bky, bmd, bvl, bsh)
+            end
+        end
+        if pos ~= len + 1 then return nil end
+    end
+
+    if not validConfig(data) then return nil end
+    if #bindTokens > 0 then data._custom_binds = table.concat(bindTokens, ";") end
+    return data
 end
 
 local function importConfig(text)
@@ -182,20 +464,29 @@ local function importConfig(text)
         return false
     end
     text = string.Trim(text or "")
-    if #text > 100000 or string.sub(text, 1, 4) ~= "NW1:" then
+    local prefix = string.sub(text, 1, 4)
+    if #text > 100000 or (prefix ~= "NW1:" and prefix ~= "NW2:") then
         notify("Неверный код конфига", NOTIFY_ERROR)
         return false
     end
 
-    local packed = codec(util.Base64Decode, string.sub(text, 5))
-    local json = type(packed) == "string" and #packed > 0 and codec(util.Decompress, packed, MAX_CONFIG_SIZE)
-    local data = type(json) == "string" and #json <= MAX_CONFIG_SIZE and normalizeConfig(codec(util.JSONToTable, json))
-    if not validConfig(data) then
+    local data
+    if prefix == "NW2:" then
+        data = decodeNW2(string.sub(text, 5))
+    else
+        local packed = codec(util.Base64Decode, string.gsub(string.sub(text, 5), "%s+", ""))
+        local json = type(packed) == "string" and #packed > 0 and codec(util.Decompress, packed, MAX_CONFIG_SIZE)
+        data = type(json) == "string" and #json <= MAX_CONFIG_SIZE and normalizeConfig(codec(util.JSONToTable, json))
+        if not validConfig(data) then data = nil end
+    end
+
+    if not data then
         notify("Не удалось прочитать код конфига", NOTIFY_ERROR)
         return false
     end
 
     if NW.releaseHeldBinds then NW.releaseHeldBinds() end
+    NW._loadingConfig = true
     for _, cv in ipairs(allCvars) do
         local c = GetConVar(cv)
         if c then
@@ -208,6 +499,7 @@ local function importConfig(text)
             end
         end
     end
+    NW._loadingConfig = nil
     if NW.importCustomBinds then
         NW.importCustomBinds(type(data._custom_binds) == "string" and data._custom_binds or "")
     end

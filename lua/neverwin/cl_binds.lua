@@ -5,14 +5,46 @@ local cvarInt, cvarOn = NW.cvarInt, NW.cvarOn
 if NW.releaseHeldBinds then NW.releaseHeldBinds() end
 local heldCvars = {}
 
-local function bindsBlocked()
+local function isMouseKey(key)
+    return key ~= nil and MOUSE_FIRST ~= nil and MOUSE_LAST ~= nil and key >= MOUSE_FIRST and key <= MOUSE_LAST
+end
+
+local function bindsBlocked(key)
     if system and system.HasFocus and not system.HasFocus() then return true end
     if gui.IsGameUIVisible() or gui.IsConsoleVisible() then return true end
+    if key and isMouseKey(key) and vgui and vgui.CursorVisible and vgui.CursorVisible() then return true end
     local ply = LocalPlayer()
     if IsValid(ply) and ply:IsTyping() then return true end
     local f = vgui.GetKeyboardFocus()
     if IsValid(f) and ((f.IsEditing and f:IsEditing()) or (f.GetClassName and f:GetClassName() == "DTextEntry")) then return true end
     return false
+end
+
+local function logBindEvent(label, active, valText)
+    if (NW.isPanic and NW.isPanic()) or not (NW.pushEventLog and cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_binds")) then return end
+    local onCol = Color(115, 232, 162)
+    local offCol = Color(240, 110, 110)
+    local ac = active and onCol or Color(168, 176, 192)
+    local stateTxt = valText or NW.L(active and "ON" or "OFF")
+    NW.pushEventLog("bind", {
+        { NW.L(label), Color(236, 239, 245) },
+        { "  ->  ", Color(140, 148, 164) },
+        { tostring(stateTxt), active and onCol or offCol },
+    }, { tag = "BIND", accent = ac })
+end
+
+local function formatCustomBindValue(b)
+    if b.kind == "combo" then
+        local spec = NW.favoriteSpecs and NW.favoriteSpecs[b.cvar]
+        if spec and spec.options then
+            local idx = math.Clamp((tonumber(b.value) or 0) - (spec.valueOffset or 0), 0, #spec.options - 1) + 1
+            if spec.options[idx] then return NW.L(spec.options[idx]) end
+        end
+        return tostring(b.value)
+    elseif b.kind == "slider" then
+        return tostring(b.value)
+    end
+    return NW.L(tonumber(b.value) ~= 0 and "ON" or "OFF")
 end
 
 local function fireBind(b)
@@ -31,17 +63,33 @@ local function fireBind(b)
     if cvarOn("cl_nw_bind_notify") and not (NW.isPanic and NW.isPanic()) then
         notification.AddLegacy(NW.L(b.label) .. ": " .. NW.L(new and "ON" or "OFF"), NOTIFY_GENERIC, 1.5)
     end
+    if b.cvar == "cl_nw_panic" then
+        if new then
+            if NW.releaseHeldBinds then NW.releaseHeldBinds() end
+            if NW.hideAvatars then NW.hideAvatars() end
+        end
+    else
+        logBindEvent(b.label, new)
+    end
 end
 
 if cvars and cvars.AddChangeCallback then
     cvars.AddChangeCallback("cl_nw_panic", function(_, _, new)
-        if tonumber(new) == 1 then
+        if tonumber(new) == 1 or new == "true" then
+            if NW.releaseHeldBinds then NW.releaseHeldBinds() end
+            if NW.hideAvatars then NW.hideAvatars() end
             if IsValid(NW.ActiveBindPopup) then NW.ActiveBindPopup:Remove() NW.ActiveBindPopup = nil end
             if IsValid(NW.EspPreviewFrame) then NW.EspPreviewFrame:Remove() NW.EspPreviewFrame = nil end
             if IsValid(NW.MainFrame) then NW.MainFrame:Close() NW.MainFrame = nil end
             if NW.closeChangelog then NW.closeChangelog() end
         end
     end, "nw_panic_hide_ui")
+end
+
+local function valuesEqual(a, b)
+    if a == b then return true end
+    local na, nb = tonumber(a), tonumber(b)
+    return na ~= nil and nb ~= nil and math.abs(na - nb) < 1e-4
 end
 
 local function releaseHold(b)
@@ -52,7 +100,7 @@ local function releaseHold(b)
         if state.binds[i] == b then table.remove(state.binds, i) break end
     end
     local c = GetConVar(b.cvar)
-    if c and c:GetString() == state.applied then
+    if c and valuesEqual(c:GetString(), state.applied) then
         local top = state.binds[#state.binds]
         state.applied = top and tostring((top.value ~= nil) and top.value or (top.val or 1)) or state.baseline
         c:SetString(state.applied)
@@ -67,7 +115,7 @@ local function beginHold(b)
     if not state then
         state = {baseline = c:GetString(), binds = {}}
         heldCvars[b.cvar] = state
-    elseif c:GetString() ~= state.applied then
+    elseif not valuesEqual(c:GetString(), state.applied) then
         state.baseline = c:GetString()
     end
     state.binds[#state.binds + 1] = b
@@ -298,7 +346,7 @@ end
 
 NW.bindConfigValue = function(name)
     local state, c = heldCvars[name], GetConVar(name)
-    if state and c and c:GetString() == state.applied then return state.baseline end
+    if state and c and valuesEqual(c:GetString(), state.applied) then return state.baseline end
     return c and c:GetString()
 end
 
@@ -306,6 +354,7 @@ local function stepCustomBind(b, blocked)
     local key  = math.floor(tonumber(b.key) or 0)
     local mode = (tonumber(b.mode) == 1) and 1 or 0
     local down = key > 0 and input.IsButtonDown(key)
+    local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[b.cvar] and NW.favoriteSpecs[b.cvar].label) or b.label or b.cvar
     if key ~= b.lastkey or mode ~= b.lastmode then
         releaseHold(b)
         b.active = false
@@ -314,21 +363,24 @@ local function stepCustomBind(b, blocked)
         if b.held and (not down or blocked) then
             releaseHold(b)
             b.active = false
+            logBindEvent(lbl, false, NW.L("OFF"))
         elseif down and not b.was and not blocked then
             beginHold(b)
             b.active = true
+            logBindEvent(lbl, true, formatCustomBindValue(b))
         end
     else
         if down and not b.was and not blocked then
             if b.active then
                 releaseHold(b)
                 b.active = false
+                logBindEvent(lbl, false, NW.L("OFF"))
             else
                 beginHold(b)
                 b.active = true
+                logBindEvent(lbl, true, formatCustomBindValue(b))
             end
             if cvarOn("cl_nw_bind_notify") and not (NW.isPanic and NW.isPanic()) then
-                local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[b.cvar] and NW.favoriteSpecs[b.cvar].label) or b.label or b.cvar
                 notification.AddLegacy(NW.L(lbl) .. ": " .. NW.L(b.active and "ON" or "OFF"), NOTIFY_GENERIC, 1.5)
             end
         end
@@ -337,35 +389,49 @@ local function stepCustomBind(b, blocked)
 end
 
 hook.Add("Think", "nw_binds_think", function()
-    local blocked = NW.skin.listening or bindsBlocked()
+    local blockedBase = (NW.skin and NW.skin.listening) or bindsBlocked(nil)
+    local panicOn = (NW.isPanic and NW.isPanic()) or false
+    local cursorVis = vgui and vgui.CursorVisible and vgui.CursorVisible() or false
     for _, b in ipairs(keybinds) do
         local key  = cvarInt(b.bind, 0)
         local mode = not b.menu and b.mode and cvarInt(b.mode, 0) == 1 and 1 or 0
         local down = key > 0 and input.IsButtonDown(key)
+        local blocked = blockedBase or (panicOn and b.cvar ~= "cl_nw_panic") or (cursorVis and isMouseKey(key))
         if key ~= b.lastkey or mode ~= b.lastmode then
             releaseHold(b)
             b.lastkey, b.lastmode = key, mode
         elseif b.held and (not down or blocked) then
             releaseHold(b)
+            if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, false) end
         elseif down and not b.was and not blocked then
-            if mode == 1 then beginHold(b) else fireBind(b) end
+            if mode == 1 then
+                beginHold(b)
+                if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, true) end
+            else
+                fireBind(b)
+            end
         end
         b.was = down
     end
     for _, cb in ipairs(NW.customBinds) do
-        stepCustomBind(cb, blocked)
+        local cbKey = math.floor(tonumber(cb.key) or 0)
+        local cbBlocked = blockedBase or panicOn or (cursorVis and isMouseKey(cbKey))
+        stepCustomBind(cb, cbBlocked)
     end
 end)
 
 hook.Add("ShutDown", "nw_binds_release", NW.releaseHeldBinds)
 
 hook.Add("PlayerBindPress", "nw_binds_swallow", function(ply, bind, pressed, code)
-    if not code or code <= 0 or NW.skin.listening or bindsBlocked() then return end
+    if not code or code <= 0 or (NW.skin and NW.skin.listening) or bindsBlocked(code) then return end
+    local panicOn = (NW.isPanic and NW.isPanic()) or false
     for _, b in ipairs(keybinds) do
-        if cvarInt(b.bind, 0) == code then return true end
+        if cvarInt(b.bind, 0) == code and (not panicOn or b.cvar == "cl_nw_panic") then return true end
     end
-    for _, cb in ipairs(NW.customBinds) do
-        if (cb.key or 0) == code then return true end
+    if not panicOn then
+        for _, cb in ipairs(NW.customBinds) do
+            if (cb.key or 0) == code then return true end
+        end
     end
 end)
 
@@ -392,7 +458,7 @@ local function customBindTag(b)
     local kname = "[" .. string.upper(input.GetKeyName(b.key) or "?") .. "] "
     if b.kind == "toggle" then
         local modeTxt = (tonumber(b.mode) == 1) and "HOLD" or "TOGGLE"
-        local valOn = tonumber(b.value) ~= 0
+        local valOn = b.active == true
         return kname .. NW.L(modeTxt) .. " " .. NW.L(valOn and "ON" or "OFF")
     elseif b.kind == "combo" then
         local spec = NW.favoriteSpecs and NW.favoriteSpecs[b.cvar]
@@ -414,7 +480,7 @@ hook.Add("HUDPaint", "nw_bindlist", function()
 
     local ft       = FrameTime()
     local show_all = cvarOn("cl_nw_bindlist_all")
-    local menu     = IsValid(NW.MainFrame)
+    local menu     = IsValid(NW.MainFrame) and (not NW.MainFrame.IsVisible or NW.MainFrame:IsVisible())
     local ROW_H, HEAD_H, PAD = 22, 28, 6
 
     local rows, body_h = {}, 0
@@ -497,28 +563,38 @@ hook.Add("HUDPaint", "nw_bindlist", function()
     bindList.y = math.Clamp(bindList.y, 0, math.max(ScrH() - h, 0))
     local x, y = math.Round(bindList.x), math.Round(bindList.y)
 
-    local acc = NW.skin.accent
-    local rad = math.min(NW.skin.r, 10)
+    local skin = NW.skin or {}
+    local acc  = skin.accent or Color(100, 195, 255)
+    local bg   = skin.bg or Color(16, 16, 22)
+    local txtC = skin.text or Color(233, 236, 240)
+    local dimC = skin.dim or Color(145, 154, 168)
+    local onC  = skin.on or Color(80, 220, 130)
+    local offC = skin.off or Color(220, 80, 80)
+    local rad  = math.min(skin.r or 8, 10)
     draw.RoundedBox(rad + 1, x - 1, y - 1, w + 2, h + 2, Color(acc.r, acc.g, acc.b, bindList.drag and 170 or 70))
-    draw.RoundedBox(rad, x, y, w, h, Color(16, 16, 22, 235))
-    draw.SimpleText("Keybinds", "nw_wmark_font", x + 12, y + HEAD_H / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.RoundedBox(rad, x, y, w, h, Color(bg.r, bg.g, bg.b, 235))
+    draw.SimpleText("Keybinds", "nw_wmark_font", x + 12, y + HEAD_H / 2, txtC, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     surface.SetDrawColor(acc.r, acc.g, acc.b, 200)
     surface.DrawRect(x + 8, y + HEAD_H - 1, w - 16, 1)
 
     local ry = y + HEAD_H + 3
     if #rows == 0 then
         draw.SimpleText("no active binds", "nw_wmark_font", x + 12, ry + ROW_H / 2,
-            Color(NW.skin.dim.r, NW.skin.dim.g, NW.skin.dim.b, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    end
-    for _, r in ipairs(rows) do
-        local ca  = math.floor(255 * r.a)
-        local cy  = ry + ROW_H * r.a / 2
-        local dot = r.on and NW.skin.on or NW.skin.off
-        local tc  = r.on and NW.skin.accent or NW.skin.dim
-        draw.RoundedBox(4, x + 12, cy - 4, 8, 8, Color(dot.r, dot.g, dot.b, ca))
-        draw.SimpleText(r.label, "nw_wmark_font", x + 26, cy, Color(NW.skin.text.r, NW.skin.text.g, NW.skin.text.b, ca), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        draw.SimpleText(r.tag, "nw_wmark_font", x + w - 12, cy, Color(tc.r, tc.g, tc.b, ca), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
-        ry = ry + ROW_H * r.a
+            Color(dimC.r, dimC.g, dimC.b, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    else
+        local scissor = render and render.SetScissorRect
+        if scissor then render.SetScissorRect(x, y + HEAD_H, x + w, y + h, true) end
+        for _, r in ipairs(rows) do
+            local ca  = math.floor(255 * r.a)
+            local cy  = ry + ROW_H * r.a / 2
+            local dot = r.on and onC or offC
+            local tc  = r.on and acc or dimC
+            draw.RoundedBox(4, x + 12, cy - 4, 8, 8, Color(dot.r, dot.g, dot.b, ca))
+            draw.SimpleText(r.label, "nw_wmark_font", x + 26, cy, Color(txtC.r, txtC.g, txtC.b, ca), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(r.tag, "nw_wmark_font", x + w - 12, cy, Color(tc.r, tc.g, tc.b, ca), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            ry = ry + ROW_H * r.a
+        end
+        if scissor then render.SetScissorRect(0, 0, 0, 0, false) end
     end
 end)
 

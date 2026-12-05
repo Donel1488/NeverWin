@@ -55,6 +55,17 @@ local function getSpread(ply, wep)
             if x then return x, y, "live spread" end
         end
     end
+    if wep.IsTFAWeapon and type(wep.CalculateConeRecoil) == "function" then
+        local ok, value = pcall(wep.CalculateConeRecoil, wep)
+        local x, y = spreadAxes(ok and value)
+        if x then return x, y, "live spread" end
+    end
+    if wep.ArcCW and type(wep.GetDispersion) == "function" then
+        local ok, disp = pcall(wep.GetDispersion, wep)
+        local rad = ok and tonumber(disp) and (disp * 0.000290888) or nil
+        local x, y = spreadAxes(rad)
+        if x then return x, y, "live spread" end
+    end
     local x, y = spreadAxes(wep.CurCone)
     if x then return x, y, "live spread" end
 
@@ -130,7 +141,7 @@ function NW.hitChanceAllows(ply, wep, target, angle)
     return passed
 end
 
-surface.CreateFont("nw_hitchance_font", {font="Roboto", size=14, weight=600, antialias=true})
+surface.CreateFont("nw_hitchance_font", {font="Roboto", size=14, weight=600, antialias=true, extended=true})
 function NW.drawCenterHitChance(ply, drawRow)
     local ovr = cvarOn("cl_nw_hitchance_ovr_on")
     if not ((cvarOn("cl_nw_hitchance") or ovr) and cvarOn("cl_nw_hitchance_hud")) then return end
@@ -147,5 +158,5 @@ function NW.drawCenterHitChance(ply, drawRow)
             text = prefix .. "-- | " .. NW.L(state.source)
         end
     end
-    drawRow(NW.L(text), "nw_hitchance_font", col, Color(0, 0, 0, 220), 68)
+    drawRow(text, "nw_hitchance_font", col, Color(0, 0, 0, 220), 68)
 end

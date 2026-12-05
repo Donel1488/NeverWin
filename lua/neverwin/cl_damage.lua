@@ -103,7 +103,7 @@ function NW.damageAllows(ply, weapon, target, trace)
 end
 
 surface.CreateFont("nw_damage_font", {
-    font = "Roboto", size = 14, weight = 600, antialias = true,
+    font = "Roboto", size = 14, weight = 600, antialias = true, extended = true,
 })
 
 function NW.drawCenterDamage(ply, drawRow)

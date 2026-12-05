@@ -3,7 +3,7 @@ local cvarInt, cvarOn = NW.cvarInt, NW.cvarOn
 local get_aim_target, get_cfg = NW.get_aim_target, NW.get_cfg
 
 local MISS_RADIUS = 14
-local SHOT_WINDOW = 0.45
+local SHOT_WINDOW = 0.65
 
 local shots = {}
 local tracked = {}
@@ -11,9 +11,15 @@ local fx = {}
 local lastAttacker = { ply = nil, t = 0 }
 local prevHp = nil
 local hurtAcc, hurtT0, hurtAtt = 0, 0, nil
+local lastAttackAt = 0
+local prevClip, prevClipWep = nil, nil
 
 local function active()
     return cvarOn("cl_weapon_master_active") and NW.csMode()
+end
+
+local function serverEventsActive()
+    return GetGlobalBool ~= nil and GetGlobalBool("nw_sv_active", false) == true
 end
 
 local function muzzlePos(ply, fallback)
@@ -83,14 +89,24 @@ end
 
 function NW.csShotHook(ent, data)
     local ply = LocalPlayer()
-    if ent ~= ply or not IsFirstTimePredicted() or not active() then return end
+    if ent ~= ply or not active() then return end
 
+    local now = CurTime()
+    lastAttackAt = now
+    local predicted = IsFirstTimePredicted()
     local cfg = get_cfg(ply)
-    local rec = { t = CurTime(), hits = {}, hg = {}, hitPos = {} }
-    shots[#shots + 1] = rec
-    while #shots > 12 do table.remove(shots, 1) end
-
     local src = data.Src
+    local rec = {
+        t = now,
+        hits = {},
+        hg = {},
+        hitPos = {},
+        src = Vector(src.x, src.y, src.z),
+        dir = data.Dir:GetNormalized(),
+    }
+    shots[#shots + 1] = rec
+    while #shots > 16 do table.remove(shots, 1) end
+
     local c0 = util.TraceLine({ start = src, endpos = src + data.Dir * (data.Distance or 56756), filter = ply, mask = MASK_SHOT })
     if IsValid(c0.Entity) then
         local i = c0.Entity:EntIndex()
@@ -98,8 +114,11 @@ function NW.csShotHook(ent, data)
         if c0.HitPos then rec.hitPos[i] = Vector(c0.HitPos.x, c0.HitPos.y, c0.HitPos.z) end
     end
 
+    if not predicted then return end
+
     local miss
-    if cfg.aimbot_toggle and cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss") then
+    local wantMiss = (cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) or (cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_miss"))
+    if cfg.aimbot_toggle and wantMiss then
         local tpos, _, tent = get_aim_target(ply, cfg)
         if tpos and IsValid(tent) then
             local sp = data.Spread
@@ -129,12 +148,57 @@ function NW.csShotHook(ent, data)
     return true
 end
 
-local function recentShot(idx, now)
+local function dirDot(src, dir, pt)
+    local vx, vy, vz = pt.x - src.x, pt.y - src.y, pt.z - src.z
+    local len = math.sqrt(vx * vx + vy * vy + vz * vz)
+    if len < 0.001 then return 1 end
+    return (vx * dir.x + vy * dir.y + vz * dir.z) / len
+end
+
+local function hasShotLOS(from, to, ply, ent)
+    if not (util and util.TraceLine and from and to) then return true end
+    local tr = util.TraceLine({ start = from, endpos = to, filter = ply, mask = MASK_SHOT })
+    return (not tr.Hit) or (tr.Entity == ent)
+end
+
+local function recentShot(idx, now, ent, targetPos)
     for i = #shots, 1, -1 do
         local s = shots[i]
-        if now - s.t > SHOT_WINDOW then return nil end
+        if now - s.t > SHOT_WINDOW then break end
         if s.hits[idx] then return s end
     end
+
+    if IsValid(ent) and NW.silentTarget == ent and (now - (NW.silentTime or 0)) <= 0.55 then
+        local latest = shots[#shots]
+        if latest and (now - latest.t) <= 0.55 then return latest end
+        return { hg = {}, hitPos = {} }
+    end
+
+    if targetPos then
+        local lp = LocalPlayer and LocalPlayer() or nil
+        local losPos = (IsValid(ent) and ent.WorldSpaceCenter and ent:WorldSpaceCenter()) or targetPos
+        for i = #shots, 1, -1 do
+            local s = shots[i]
+            if now - s.t <= 0.50 and s.dir and s.src and dirDot(s.src, s.dir, targetPos) >= 0.970
+                and hasShotLOS(s.src, losPos, lp, ent) then
+                return s
+            end
+        end
+
+        if (now - lastAttackAt) <= 0.50 then
+            local ply = lp
+            if IsValid(ply) and ply.GetShootPos then
+                local shoot = ply:GetShootPos()
+                local aim = (NW.realAng and NW.realAng:Forward()) or (ply.GetAimVector and ply:GetAimVector())
+                if aim and dirDot(shoot, aim, targetPos) >= 0.970
+                    and hasShotLOS(shoot, losPos, ply, ent) then
+                    return { hg = {}, hitPos = {} }
+                end
+            end
+        end
+    end
+
+    return nil
 end
 
 local function findRagdoll(rec)
@@ -156,9 +220,15 @@ local function findRagdoll(rec)
 end
 
 local killFx3D = {}
+local killFxDlightSlot = 0
 local killSnowMat = Material("neverwin/snowflake.png", "smooth mips")
 local killBeamMat = Material("effects/laser1")
 local killGlowMat = Material("sprites/light_glow02_add")
+
+local function nextKillFxDlightId()
+    killFxDlightSlot = (killFxDlightSlot + 1) % 16
+    return 40000 + killFxDlightSlot
+end
 
 local KILL_RING_STEPS = 24
 local killRingCos, killRingSin = {}, {}
@@ -201,7 +271,7 @@ function NW.triggerKillFx3D(kind, pos)
             }
         end
         if DynamicLight then
-            local dl = DynamicLight(math.random(40000, 49999))
+            local dl = DynamicLight(nextKillFxDlightId())
             if dl then
                 dl.pos = base + Vector(0, 0, 36)
                 dl.r, dl.g, dl.b = 150, 220, 255
@@ -211,7 +281,11 @@ function NW.triggerKillFx3D(kind, pos)
                 dl.dietime = CurTime() + 0.55
             end
         end
-        if surface and surface.PlaySound then surface.PlaySound("physics/glass/glass_impact_bullet4.wav") end
+        if sound and sound.Play then
+            sound.Play("physics/glass/glass_impact_bullet4.wav", base, 75, 100, 0.7)
+        elseif surface and surface.PlaySound then
+            surface.PlaySound("physics/glass/glass_impact_bullet4.wav")
+        end
     elseif kind == 6 then
         entry.life = 0.6
         local sky = base + Vector(math.Rand(-60, 60), math.Rand(-60, 60), 920)
@@ -225,7 +299,7 @@ function NW.triggerKillFx3D(kind, pos)
             entry.forks[f] = makeBoltPoints(start, start + dir * math.Rand(110, 220), 6, 18)
         end
         if DynamicLight then
-            local dl = DynamicLight(math.random(50000, 59999))
+            local dl = DynamicLight(nextKillFxDlightId())
             if dl then
                 dl.pos = ground + Vector(0, 0, 28)
                 dl.r, dl.g, dl.b = 145, 215, 255
@@ -235,7 +309,11 @@ function NW.triggerKillFx3D(kind, pos)
                 dl.dietime = CurTime() + 0.45
             end
         end
-        if surface and surface.PlaySound then surface.PlaySound("ambient/energy/zap7.wav") end
+        if sound and sound.Play then
+            sound.Play("ambient/energy/zap7.wav", ground, 75, 100, 0.7)
+        elseif surface and surface.PlaySound then
+            surface.PlaySound("ambient/energy/zap7.wav")
+        end
     end
 
     killFx3D[#killFx3D + 1] = entry
@@ -401,15 +479,22 @@ local function fxStep(f, now)
         end
         e:SetColor(Color(130, 210, 255, math.floor(a * 255)))
     elseif kind == 2 then
-        if age > 6 then return true end
+        if age > 6 then
+            if f.emitter then f.emitter:Finish() f.emitter = nil end
+            return true
+        end
         local k = math.Clamp(age, 0, 1)
         local v = math.floor(255 - 185 * k)
         e:SetColor(Color(v, math.floor(v * 0.8), math.floor(v * 0.7)))
         if now >= f.emit then
             f.emit = now + 0.06
             local base = e:GetPos() + Vector(0, 0, 14)
-            local em = ParticleEmitter(base)
+            if not f.emitter and ParticleEmitter then
+                f.emitter = ParticleEmitter(base)
+            end
+            local em = f.emitter
             if em then
+                if em.SetPos then em:SetPos(base) end
                 for _ = 1, 2 do
                     local p = em:Add("effects/fire_cloud1", base + VectorRand() * 18)
                     if p then
@@ -423,7 +508,6 @@ local function fxStep(f, now)
                         p:SetColor(255, math.random(110, 170), 40)
                     end
                 end
-                em:Finish()
             end
         end
     elseif kind == 3 then
@@ -446,28 +530,58 @@ local function fxStep(f, now)
     return false
 end
 
+local function finishFxItem(f)
+    if f and f.emitter then
+        f.emitter:Finish()
+        f.emitter = nil
+    end
+end
+
 hook.Add("Think", "nw_cs_fx", function()
     if #fx == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not active() then
+        for i = #fx, 1, -1 do
+            finishFxItem(fx[i])
+        end
+        fx = {}
+        return
+    end
     local now = CurTime()
     for i = #fx, 1, -1 do
         local f = fx[i]
-        if not IsValid(f.ent) or fxStep(f, now) then table.remove(fx, i) end
+        if not IsValid(f.ent) or fxStep(f, now) then
+            finishFxItem(f)
+            table.remove(fx, i)
+        end
     end
 end)
 
 local function handleDamage(rec, dmg, hp, now)
-    local s = recentShot(rec.idx, now)
+    local kill = hp <= 0
+    if serverEventsActive() then
+        if kill and recentShot(rec.idx, now, rec.ent, rec.pos) then
+            NW.onKillFx(rec)
+        end
+        return
+    end
+    if rec.lastEventHit and (now - rec.lastEventHit) < 0.08 then return end
+
+    local s = recentShot(rec.idx, now, rec.ent, rec.pos)
     if not s then return end
 
-    local kill = hp <= 0
     local targetEnt = IsValid(rec.ent) and rec.ent or (Entity and rec.idx and Entity(rec.idx)) or nil
     local hitPos = (s.hitPos and s.hitPos[rec.idx]) or (IsValid(targetEnt) and targetEnt:WorldSpaceCenter() or rec.pos)
-    NW.onHit(s.hg[rec.idx] or 0, kill, dmg, math.max(hp, 0), rec.is_ply, rec.name, hitPos, targetEnt)
+    rec.lastTrackHit = now
+    NW.onHit((s.hg and s.hg[rec.idx]) or 0, kill, dmg, math.max(hp, 0), rec.is_ply, rec.name, hitPos, targetEnt)
     if kill then NW.onKillFx(rec) end
 end
 
 local function flushHurt(now)
     if hurtAcc <= 0 or now - hurtT0 < 0.06 then return end
+    if serverEventsActive() then
+        hurtAcc, hurtAtt = 0, nil
+        return
+    end
 
     local att = hurtAtt
     local is_ply, name, pos, has_dir = false, "world", nil, false
@@ -485,17 +599,31 @@ hook.Add("Think", "nw_cs_track", function()
     if not active() then
         if next(tracked) then tracked = {} end
         prevHp, hurtAcc = nil, 0
+        prevClip, prevClipWep = nil, nil
         return
     end
 
     local now, frame = CurTime(), FrameNumber()
+    if IN_ATTACK and ply.KeyDown and ply:KeyDown(IN_ATTACK) then
+        lastAttackAt = now
+    end
+    local activeWep = ply.GetActiveWeapon and ply:GetActiveWeapon() or nil
+    if IsValid(activeWep) and activeWep.Clip1 then
+        local clip = activeWep:Clip1()
+        if prevClipWep == activeWep and prevClip and clip >= 0 and clip < prevClip then
+            lastAttackAt = now
+        end
+        prevClipWep, prevClip = activeWep, clip
+    else
+        prevClipWep, prevClip = nil, nil
+    end
 
     for _, ent in ipairs(NW.getTargets()) do
         if IsValid(ent) and ent ~= ply then
             local idx = ent:EntIndex()
             local hp  = ent:Health()
             local rec = tracked[idx]
-            if not rec then
+            if not rec or rec.ent ~= ent then
                 local is_ply = ent:IsPlayer()
                 rec = {
                     ent = ent, idx = idx, hp = hp, is_ply = is_ply, model = ent:GetModel(),
@@ -540,10 +668,44 @@ end)
 gameevent.Listen("player_hurt")
 hook.Add("player_hurt", "nw_cs_hurt_event", function(data)
     local lp = LocalPlayer()
-    if not IsValid(lp) or data.userid ~= lp:UserID() then return end
-    local att = data.attacker and data.attacker > 0 and Player(data.attacker) or nil
-    if IsValid(att) and att ~= lp then
-        lastAttacker.ply, lastAttacker.t = att, CurTime()
-        if hurtAcc > 0 then hurtAtt = att end
+    if not IsValid(lp) then return end
+    local myUid = lp:UserID()
+    if data.userid == myUid then
+        local att = data.attacker and data.attacker > 0 and Player(data.attacker) or nil
+        if IsValid(att) and att ~= lp then
+            lastAttacker.ply, lastAttacker.t = att, CurTime()
+            if hurtAcc > 0 then hurtAtt = att end
+        end
+    elseif not serverEventsActive() and active() and data.attacker and data.attacker == myUid and data.userid and data.userid ~= myUid then
+        local victim = Player and Player(data.userid) or nil
+        if IsValid(victim) and victim ~= lp then
+            local now = CurTime()
+            local idx = victim:EntIndex()
+            local newHp = tonumber(data.health) or victim:Health()
+            local rec = tracked[idx]
+            local hadRec = (rec ~= nil and rec.ent == victim)
+            local prevHpVal = hadRec and rec.hp or ((victim.GetMaxHealth and victim:GetMaxHealth()) or 100)
+            if not hadRec then
+                rec = {
+                    ent = victim, idx = idx, hp = newHp, is_ply = true, model = victim:GetModel(),
+                    name = victim:Nick(), pos = victim:GetPos(), frame = FrameNumber(), t = now,
+                }
+                tracked[idx] = rec
+            end
+            local dHealth = tonumber(data.dmg_health)
+            local dmg = (dHealth and dHealth > 0 and dHealth) or (prevHpVal and prevHpVal > newHp and (prevHpVal - newHp)) or 1
+            local dupTrack = hadRec and rec.lastTrackHit and (now - rec.lastTrackHit) < 0.10 and rec.hp == newHp
+            rec.hp = newHp
+            rec.lastEventHit = now
+            if dupTrack then return end
+
+            local s = recentShot(idx, now, victim, victim:GetPos())
+            local hgEv = tonumber(data.hitgroup)
+            local hg = (hgEv and hgEv > 0 and hgEv) or (s and s.hg and s.hg[idx]) or hgEv or 0
+            local hitPos = (s and s.hitPos and s.hitPos[idx]) or (victim.WorldSpaceCenter and victim:WorldSpaceCenter() or victim:GetPos())
+            local kill = newHp <= 0
+            NW.onHit(hg, kill, math.max(1, math.Round(dmg)), math.max(0, newHp), true, victim:Nick(), hitPos, victim)
+            if kill then NW.onKillFx(rec) end
+        end
     end
 end)

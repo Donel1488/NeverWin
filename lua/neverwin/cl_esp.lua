@@ -86,17 +86,38 @@ local function draw_snapline(x1, y1, x2, y2, col, col2, style, thick, outline, g
     end
 end
 
+local ptrOutCol = Color(0, 0, 0, 220)
+local ptrTri1 = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+local ptrTri2 = { { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 } }
+
+local function fillPointerTris(x, y, cos, sin, size)
+    local tx, ty = x + cos * size, y + sin * size
+    local nx, ny = x - cos * (size * 0.22), y - sin * (size * 0.22)
+    local bx, by = x - cos * (size * 0.58), y - sin * (size * 0.58)
+    local wx, wy = -sin * (size * 0.68), cos * (size * 0.68)
+    ptrTri1[1].x, ptrTri1[1].y = tx, ty
+    ptrTri1[2].x, ptrTri1[2].y = bx + wx, by + wy
+    ptrTri1[3].x, ptrTri1[3].y = nx, ny
+    ptrTri2[1].x, ptrTri2[1].y = tx, ty
+    ptrTri2[2].x, ptrTri2[2].y = nx, ny
+    ptrTri2[3].x, ptrTri2[3].y = bx - wx, by - wy
+end
+
 local function draw_pointer(x, y, angle, size, col)
     local rad = math.rad(angle)
     local cos, sin = math.cos(rad), math.sin(rad)
-
-    local p1 = { x = x + cos * size, y = y + sin * size }
-    local p2 = { x = x - cos * (size / 2) - sin * (size / 1.5), y = y - sin * (size / 2) + cos * (size / 1.5) }
-    local p3 = { x = x - cos * (size / 2) + sin * (size / 1.5), y = y - sin * (size / 2) - cos * (size / 1.5) }
-
-    surface.SetDrawColor(col.r, col.g, col.b, col.a)
     draw.NoTexture()
-    surface.DrawPoly({ p1, p2, p3 })
+
+    ptrOutCol.a = math.floor((col.a or 255) * 0.85)
+    fillPointerTris(x, y, cos, sin, size + 2)
+    surface.SetDrawColor(ptrOutCol.r, ptrOutCol.g, ptrOutCol.b, ptrOutCol.a)
+    surface.DrawPoly(ptrTri1)
+    surface.DrawPoly(ptrTri2)
+
+    fillPointerTris(x, y, cos, sin, size)
+    surface.SetDrawColor(col.r, col.g, col.b, col.a)
+    surface.DrawPoly(ptrTri1)
+    surface.DrawPoly(ptrTri2)
 end
 
 local skeleton_map = {
@@ -111,27 +132,69 @@ local skeleton_map = {
 }
 
 local skelGlowCol = Color(255, 255, 255, 255)
+local skelBoneCache = setmetatable({}, { __mode = "k" })
+
+local function getSkeletonPairs(ent)
+    local model = ent.GetModel and ent:GetModel() or ""
+    local cached = skelBoneCache[ent]
+    if cached and cached.model == model then return cached.pairs end
+    local list = {}
+    if ent.LookupBone then
+        for _, bones in ipairs(skeleton_map) do
+            local b1, b2 = ent:LookupBone(bones[1]), ent:LookupBone(bones[2])
+            if b1 and b2 and b1 >= 0 and b2 >= 0 then
+                list[#list + 1] = { b1, b2 }
+            end
+        end
+    end
+    skelBoneCache[ent] = { model = model, pairs = list }
+    return list
+end
+
+local function boneScreenPos(ent, idx, cache, entPos)
+    local sc = cache[idx]
+    if sc ~= nil then return sc ~= false and sc or nil end
+    local wp
+    if ent.GetBoneMatrix then
+        local m = ent:GetBoneMatrix(idx)
+        if m then wp = m:GetTranslation() end
+    end
+    if not wp and ent.GetBonePosition then
+        local bp = ent:GetBonePosition(idx)
+        if bp and bp ~= entPos then wp = bp end
+    end
+    if not wp then
+        cache[idx] = false
+        return nil
+    end
+    local s = wp:ToScreen()
+    if s and s.visible then
+        cache[idx] = s
+        return s
+    end
+    cache[idx] = false
+    return nil
+end
 
 local function draw_skeleton(ent, col, glow, thick)
     if not IsValid(ent) then return end
     thick = thick or 1
-    for _, bones in ipairs(skeleton_map) do
-        local b1, b2 = ent:LookupBone(bones[1]), ent:LookupBone(bones[2])
-        if b1 and b2 then
-            local p1, p2 = ent:GetBonePosition(b1), ent:GetBonePosition(b2)
-            if p1 and p2 then
-                local s1, s2 = p1:ToScreen(), p2:ToScreen()
-                if s1.visible and s2.visible then
-                    if glow then
-                        skelGlowCol.r, skelGlowCol.g, skelGlowCol.b = col.r, col.g, col.b
-                        skelGlowCol.a = math.floor(col.a * 0.16)
-                        draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick + 6, skelGlowCol)
-                        skelGlowCol.a = math.floor(col.a * 0.32)
-                        draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick + 3, skelGlowCol)
-                    end
-                    draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick, col)
-                end
+    local pairsList = getSkeletonPairs(ent)
+    if #pairsList == 0 then return end
+    local entPos = ent:GetPos()
+    local screenCache = {}
+    for _, pair in ipairs(pairsList) do
+        local s1 = boneScreenPos(ent, pair[1], screenCache, entPos)
+        local s2 = boneScreenPos(ent, pair[2], screenCache, entPos)
+        if s1 and s2 then
+            if glow then
+                skelGlowCol.r, skelGlowCol.g, skelGlowCol.b = col.r, col.g, col.b
+                skelGlowCol.a = math.floor(col.a * 0.16)
+                draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick + 6, skelGlowCol)
+                skelGlowCol.a = math.floor(col.a * 0.32)
+                draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick + 3, skelGlowCol)
             end
+            draw_thick_line(s1.x, s1.y, s2.x, s2.y, thick, col)
         end
     end
 end
@@ -166,18 +229,26 @@ local function espAllowed(ent, ply)
     return true
 end
 
+local visTraceFilter = { nil, nil }
+local visTraceOut = {}
+local visTraceCfg = { start = nil, endpos = nil, filter = visTraceFilter, mask = MASK_SHOT, output = visTraceOut }
+
 local function espSeen(ply, ent)
-    local fn = FrameNumber()
+    local now = RealTime and RealTime() or 0
     local c = visCache[ent]
-    if c and c.fn == fn then return c.vis end
-    local tr = util.TraceLine({
-        start  = ply:EyePos(),
-        endpos = ent:WorldSpaceCenter(),
-        filter = { ply, ent },
-        mask   = MASK_SHOT,
-    })
+    if c and (now - c.t) < 0.08 then return c.vis end
+    local eye = ply:EyePos()
+    visTraceFilter[1], visTraceFilter[2] = ply, ent
+    visTraceCfg.start = eye
+    visTraceCfg.endpos = ent:WorldSpaceCenter()
+    local tr = util.TraceLine(visTraceCfg) or visTraceOut
     local vis = not tr.Hit
-    if c then c.fn, c.vis = fn, vis else visCache[ent] = { fn = fn, vis = vis } end
+    if not vis and get_head_pos then
+        visTraceCfg.endpos = get_head_pos(ent)
+        local tr2 = util.TraceLine(visTraceCfg) or visTraceOut
+        vis = not tr2.Hit
+    end
+    if c then c.t, c.vis = now, vis else visCache[ent] = { t = now, vis = vis } end
     return vis
 end
 
@@ -248,6 +319,29 @@ local function drawOctagon(x, y, w, h, cut, col)
     surface.DrawLine(x, y + cut, x + cut, y)
 end
 
+local ARC_STEPS = 6
+local arcTL_X, arcTL_Y, arcTR_X, arcTR_Y, arcBR_X, arcBR_Y, arcBL_X, arcBL_Y = {}, {}, {}, {}, {}, {}, {}, {}
+for i = 0, ARC_STEPS do
+    local t = i / ARC_STEPS
+    local a1 = math.pi + math.pi * 0.5 * t
+    local a2 = math.pi * 1.5 + math.pi * 0.5 * t
+    local a3 = math.pi * 0.5 * t
+    local a4 = math.pi * 0.5 + math.pi * 0.5 * t
+    arcTL_X[i], arcTL_Y[i] = math.cos(a1), math.sin(a1)
+    arcTR_X[i], arcTR_Y[i] = math.cos(a2), math.sin(a2)
+    arcBR_X[i], arcBR_Y[i] = math.cos(a3), math.sin(a3)
+    arcBL_X[i], arcBL_Y[i] = math.cos(a4), math.sin(a4)
+end
+
+local function drawArcSegs(cx, cy, r, ax, ay)
+    local px, py = cx + ax[0] * r, cy + ay[0] * r
+    for i = 1, ARC_STEPS do
+        local nx, ny = cx + ax[i] * r, cy + ay[i] * r
+        surface.DrawLine(px, py, nx, ny)
+        px, py = nx, ny
+    end
+end
+
 local function drawRoundedOutline(x, y, w, h, r, col)
     r = math.Clamp(r, 0, math.floor(math.min(w, h) * 0.35))
     if r <= 1 then
@@ -256,27 +350,15 @@ local function drawRoundedOutline(x, y, w, h, r, col)
         return
     end
     surface.SetDrawColor(col.r, col.g, col.b, col.a)
-    surface.DrawLine(x + r, y, x + w - r, y)
-    surface.DrawLine(x + r, y + h - 1, x + w - r, y + h - 1)
-    surface.DrawLine(x, y + r, x, y + h - r)
-    surface.DrawLine(x + w - 1, y + r, x + w - 1, y + h - r)
+    surface.DrawLine(x + r, y, x + w - 1 - r, y)
+    surface.DrawLine(x + r, y + h - 1, x + w - 1 - r, y + h - 1)
+    surface.DrawLine(x, y + r, x, y + h - 1 - r)
+    surface.DrawLine(x + w - 1, y + r, x + w - 1, y + h - 1 - r)
 
-    local steps = 6
-    local corners_c = {
-        { cx = x + r,         cy = y + r,         a0 = math.pi,       a1 = math.pi * 1.5 },
-        { cx = x + w - 1 - r, cy = y + r,         a0 = math.pi * 1.5, a1 = math.pi * 2 },
-        { cx = x + w - 1 - r, cy = y + h - 1 - r, a0 = 0,             a1 = math.pi * 0.5 },
-        { cx = x + r,         cy = y + h - 1 - r, a0 = math.pi * 0.5, a1 = math.pi },
-    }
-    for _, c in ipairs(corners_c) do
-        local px, py
-        for i = 0, steps do
-            local a = c.a0 + (c.a1 - c.a0) * (i / steps)
-            local nx, ny = c.cx + math.cos(a) * r, c.cy + math.sin(a) * r
-            if px then surface.DrawLine(px, py, nx, ny) end
-            px, py = nx, ny
-        end
-    end
+    drawArcSegs(x + r,         y + r,         r, arcTL_X, arcTL_Y)
+    drawArcSegs(x + w - 1 - r, y + r,         r, arcTR_X, arcTR_Y)
+    drawArcSegs(x + w - 1 - r, y + h - 1 - r, r, arcBR_X, arcBR_Y)
+    drawArcSegs(x + r,         y + h - 1 - r, r, arcBL_X, arcBL_Y)
 end
 
 local cBlack = Color(0, 0, 0, 255)
@@ -351,8 +433,8 @@ local function drawBox(x, y, w, h, col, col2, useGrad, style, corner_pct, round_
         local cut = math.Clamp(math.floor(math.min(w, h) * 0.18), 3, 18)
         cBlack.a = col.a
         if outline then
-            drawOctagon(x - 1, y - 1, w + 2, h + 2, cut, cBlack)
-            drawOctagon(x + 1, y + 1, w - 2, h - 2, cut, cBlack)
+            drawOctagon(x - 1, y - 1, w + 2, h + 2, cut + 1, cBlack)
+            drawOctagon(x + 1, y + 1, w - 2, h - 2, math.max(2, cut - 1), cBlack)
         end
         drawOctagon(x, y, w, h, cut, col)
     else
@@ -397,28 +479,36 @@ local function drawFill(x, y, w, h, col, col2, mode, alpha_pct)
         local steps = 14
         local sh = h / steps
         for i = 0, steps - 1 do
-            surface.SetDrawColor(col.r, col.g, col.b, a * (1 - i / steps))
-            surface.DrawRect(x, y + i * sh, w, math.ceil(sh))
+            local sy = math.floor(y + i * sh)
+            local ey = (i == steps - 1) and math.floor(y + h) or math.floor(y + (i + 1) * sh)
+            if ey > sy then
+                surface.SetDrawColor(col.r, col.g, col.b, a * (1 - i / steps))
+                surface.DrawRect(x, sy, w, ey - sy)
+            end
         end
     elseif mode == 3 and col2 then
         local steps = 14
         local sh = h / steps
         for i = 0, steps - 1 do
-            local t = i / (steps - 1)
-            surface.SetDrawColor(
-                Lerp(t, col.r, col2.r),
-                Lerp(t, col.g, col2.g),
-                Lerp(t, col.b, col2.b),
-                a * (0.45 + 0.55 * t)
-            )
-            surface.DrawRect(x, y + i * sh, w, math.ceil(sh))
+            local sy = math.floor(y + i * sh)
+            local ey = (i == steps - 1) and math.floor(y + h) or math.floor(y + (i + 1) * sh)
+            if ey > sy then
+                local t = i / (steps - 1)
+                surface.SetDrawColor(
+                    Lerp(t, col.r, col2.r),
+                    Lerp(t, col.g, col2.g),
+                    Lerp(t, col.b, col2.b),
+                    a * (0.45 + 0.55 * t)
+                )
+                surface.DrawRect(x, sy, w, ey - sy)
+            end
         end
     end
 end
 
 local barText, barOutline = Color(255, 255, 255, 255), Color(0, 0, 0, 255)
 
-local function drawBar(x, y, w, h, frac, side, idx, col, colBot, alpha, num, font, barGlow, barGrad)
+local function drawBar(x, y, w, h, frac, side, idx, col, colBot, alpha, num, font, barGlow, barGrad, numOuterIdx)
     local bw  = 3
     local off = 4 + idx * (bw + 3)
     local bx  = side < 0 and (x - off - bw) or (x + w + off)
@@ -440,14 +530,18 @@ local function drawBar(x, y, w, h, frac, side, idx, col, colBot, alpha, num, fon
         local steps = 10
         local sh = fh / steps
         for i = 0, steps - 1 do
-            local t = i / (steps - 1)
-            surface.SetDrawColor(
-                Lerp(t, col.r, colBot.r),
-                Lerp(t, col.g, colBot.g),
-                Lerp(t, col.b, colBot.b),
-                alpha
-            )
-            surface.DrawRect(bx, fy + i * sh, bw, math.ceil(sh))
+            local sy = math.floor(fy + i * sh)
+            local ey = (i == steps - 1) and math.floor(fy + fh) or math.floor(fy + (i + 1) * sh)
+            if ey > sy then
+                local t = i / (steps - 1)
+                surface.SetDrawColor(
+                    Lerp(t, col.r, colBot.r),
+                    Lerp(t, col.g, colBot.g),
+                    Lerp(t, col.b, colBot.b),
+                    alpha
+                )
+                surface.DrawRect(bx, sy, bw, ey - sy)
+            end
         end
     else
         surface.SetDrawColor(col.r, col.g, col.b, alpha)
@@ -455,7 +549,10 @@ local function drawBar(x, y, w, h, frac, side, idx, col, colBot, alpha, num, fon
     end
 
     if num then
-        local nx = side < 0 and (bx - 2) or (bx + bw + 2)
+        local oidx = numOuterIdx or idx
+        local ooff = 4 + oidx * (bw + 3)
+        local obx = side < 0 and (x - ooff - bw) or (x + w + ooff)
+        local nx = side < 0 and (obx - 2) or (obx + bw + 2)
         barText.a, barOutline.a = alpha, alpha
         draw.SimpleTextOutlined(tostring(num), font, nx, fy, barText,
             side < 0 and TEXT_ALIGN_RIGHT or TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, barOutline)
@@ -482,14 +579,18 @@ local function drawBottomBar(x, y, w, h, frac, col, colRight, alpha, label, font
         local steps = 10
         local sw = fw / steps
         for i = 0, steps - 1 do
-            local t = i / (steps - 1)
-            surface.SetDrawColor(
-                Lerp(t, col.r, colRight.r),
-                Lerp(t, col.g, colRight.g),
-                Lerp(t, col.b, colRight.b),
-                alpha
-            )
-            surface.DrawRect(x + i * sw, by, math.ceil(sw), bh)
+            local sx = math.floor(x + i * sw)
+            local ex = (i == steps - 1) and math.floor(x + fw) or math.floor(x + (i + 1) * sw)
+            if ex > sx then
+                local t = i / (steps - 1)
+                surface.SetDrawColor(
+                    Lerp(t, col.r, colRight.r),
+                    Lerp(t, col.g, colRight.g),
+                    Lerp(t, col.b, colRight.b),
+                    alpha
+                )
+                surface.DrawRect(sx, by, ex - sx, bh)
+            end
         end
     else
         surface.SetDrawColor(col.r, col.g, col.b, alpha)
@@ -504,14 +605,15 @@ local function drawBottomBar(x, y, w, h, frac, col, colRight, alpha, label, font
     return bh + 5
 end
 
+local glowTxtCol = Color(255, 255, 255, 255)
 local function drawGlowText(text, font, x, y, col, ax, ay, outCol, glow, glowCol)
     if glow and glowCol then
-        local ga = math.floor((col.a or 255) * 0.22)
-        local gc = Color(glowCol.r, glowCol.g, glowCol.b, ga)
-        draw.SimpleText(text, font, x - 1, y, gc, ax, ay)
-        draw.SimpleText(text, font, x + 1, y, gc, ax, ay)
-        draw.SimpleText(text, font, x, y - 1, gc, ax, ay)
-        draw.SimpleText(text, font, x, y + 1, gc, ax, ay)
+        glowTxtCol.r, glowTxtCol.g, glowTxtCol.b = glowCol.r, glowCol.g, glowCol.b
+        glowTxtCol.a = math.floor((col.a or 255) * 0.22)
+        draw.SimpleText(text, font, x - 1, y, glowTxtCol, ax, ay)
+        draw.SimpleText(text, font, x + 1, y, glowTxtCol, ax, ay)
+        draw.SimpleText(text, font, x, y - 1, glowTxtCol, ax, ay)
+        draw.SimpleText(text, font, x, y + 1, glowTxtCol, ax, ay)
     end
     draw.SimpleTextOutlined(text, font, x, y, col, ax, ay, 1, outCol)
 end
@@ -520,9 +622,11 @@ local AFK_AFTER = 30
 local afkInfo = setmetatable({}, { __mode = "k" })
 
 timer.Create("nw_afk_tick", 0.5, 0, function()
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_esp_flags")) then return end
     local me, now = LocalPlayer(), CurTime()
+    if not IsValid(me) then return end
     for _, p in ipairs(player.GetAll()) do
-        if p ~= me then
+        if p ~= me and IsValid(p) then
             local a = afkInfo[p]
             local pos, ang = p:GetPos(), p:EyeAngles()
             if not a then
@@ -545,26 +649,76 @@ local function afkFlag(ent)
     return idle >= 60 and ("AFK " .. math.floor(idle / 60) .. "m") or "AFK"
 end
 
+local FLAG_COL_ARMOR  = Color(80, 180, 255)
+local FLAG_COL_RELOAD = Color(255, 190, 60)
+local FLAG_COL_NOCLIP = Color(255, 120, 120)
+local FLAG_COL_AIR    = Color(200, 200, 255)
+local FLAG_COL_DUCK   = Color(255, 210, 90)
+local FLAG_COL_VOICE  = Color(120, 255, 160)
+local FLAG_COL_ADMIN  = Color(255, 100, 100)
+local FLAG_COL_BOT    = Color(180, 180, 180)
+local FLAG_COL_AFK    = Color(255, 200, 80)
+
+local function isEntReloading(ent, wep)
+    if IsValid(wep) and wep.GetActivity and wep:GetActivity() == ACT_VM_RELOAD then return true end
+    if ent.GetLayerSequence and ent.GetSequenceName then
+        for i = 0, 4 do
+            local seq = ent:GetLayerSequence(i)
+            if seq and seq > 0 then
+                local sname = ent:GetSequenceName(seq)
+                if type(sname) == "string" and sname:lower():find("reload", 1, true) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local flagScratch = {}
+for i = 1, 9 do flagScratch[i] = { "", FLAG_COL_BOT } end
+
 local function espFlags(ent, show_armor)
-    local f = {}
-    if not ent:IsPlayer() then return f end
-    if show_armor and ent:Armor() > 0 then f[#f + 1] = { "HK " .. ent:Armor(), Color(80, 180, 255) } end
+    local n = 0
+    if not ent:IsPlayer() then return flagScratch, 0 end
+    if show_armor and ent:Armor() > 0 then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "HK " .. ent:Armor(), FLAG_COL_ARMOR
+    end
     local wep = ent:GetActiveWeapon()
-    if IsValid(wep) and wep:GetActivity() == ACT_VM_RELOAD then
-        f[#f + 1] = { "RELOAD", Color(255, 190, 60) }
+    if isEntReloading(ent, wep) then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "RELOAD", FLAG_COL_RELOAD
     end
     if ent:GetMoveType() == MOVETYPE_NOCLIP then
-        f[#f + 1] = { "NOCLIP", Color(255, 120, 120) }
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "NOCLIP", FLAG_COL_NOCLIP
     elseif not ent:OnGround() then
-        f[#f + 1] = { "AIR", Color(200, 200, 255) }
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "AIR", FLAG_COL_AIR
     end
-    if ent:Crouching() then f[#f + 1] = { "DUCK", Color(255, 210, 90) } end
-    if ent.IsSpeaking and ent:IsSpeaking() then f[#f + 1] = { "VOICE", Color(120, 255, 160) } end
-    if ent:IsAdmin() then f[#f + 1] = { ent:IsSuperAdmin() and "SADMIN" or "ADMIN", Color(255, 100, 100) } end
-    if ent:IsBot() then f[#f + 1] = { "BOT", Color(180, 180, 180) } end
+    if ent:Crouching() then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "DUCK", FLAG_COL_DUCK
+    end
+    if ent.IsSpeaking and ent:IsSpeaking() then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "VOICE", FLAG_COL_VOICE
+    end
+    if ent:IsAdmin() then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = ent:IsSuperAdmin() and "SADMIN" or "ADMIN", FLAG_COL_ADMIN
+    end
+    if ent:IsBot() then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = "BOT", FLAG_COL_BOT
+    end
     local afk = afkFlag(ent)
-    if afk then f[#f + 1] = { afk, Color(255, 200, 80) } end
-    return f
+    if afk then
+        n = n + 1
+        flagScratch[n][1], flagScratch[n][2] = afk, FLAG_COL_AFK
+    end
+    return flagScratch, n
 end
 
 local hitboxCache = setmetatable({}, { __mode = "k" })
@@ -577,7 +731,8 @@ local function getHitboxList(ent)
     local list = {}
     local set = ent:GetHitboxSet()
     if set then
-        for hb = 0, ent:GetHitBoxCount(set) - 1 do
+        local cnt = ent:GetHitBoxCount(set) or 0
+        for hb = 0, cnt - 1 do
             local bone = ent:GetHitBoxBone(hb, set)
             local mins, maxs = ent:GetHitBoxBounds(hb, set)
             if bone and mins and maxs then
@@ -591,9 +746,14 @@ end
 
 local laserMat = Material("effects/laser1")
 
+local vlineOut = {}
+local vlineCfg = { start = nil, endpos = nil, filter = nil, mask = MASK_SHOT, output = vlineOut }
+local box3dZeroAng = Angle(0, 0, 0)
+local col3dTmp = Color(255, 255, 255, 190)
+
 hook.Add("PostDrawTranslucentRenderables", "weapon_3dbox_render", function(depth, sky, sky3d)
     if depth or sky3d then return end
-    if not cvarOn("cl_weapon_master_active") then return end
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
 
@@ -604,60 +764,54 @@ hook.Add("PostDrawTranslucentRenderables", "weapon_3dbox_render", function(depth
 
     local vlen   = cvarInt("cl_nw_esp_viewline_len", 280)
     local hbWall = cvarOn("cl_nw_esp_hitbox_walls")
+    local useLas = laserMat and (not laserMat.IsError or not laserMat:IsError())
 
     for _, ent in ipairs(getTargets()) do
-        if IsValid(ent) and ent.IsDormant and ent:IsDormant() then
-            local last = NW.lastEspPosition(ent, ply)
-            if last then
-                local head, feet = last.head:ToScreen(), last.feet:ToScreen()
-                if head.visible and feet.visible then
-                    local bx, by, bw, bh = NW.projectedEspBox(head, feet, S.width)
-                    local col = Color(hidden_col.r, hidden_col.g, hidden_col.b, 170)
-                    if S.box then drawBox(bx, by, bw, bh, col, col, false, S.style, S.corner, S.round, S.outline) end
-                    draw.SimpleText(NW.L("Last seen") .. " " .. math.floor(RealTime() - last.time) .. "s",
-                        small_font, bx + bw / 2, by - 14, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+        if espAllowed(ent, ply) then
+            local col = entColor(ply, ent)
+
+            if box3d then
+                cam.IgnoreZ(true)
+                if render.SetColorMaterial then render.SetColorMaterial() end
+                local mins, maxs = ent:GetCollisionBounds()
+                render.DrawWireframeBox(ent:GetPos(), angle_zero or box3dZeroAng, mins, maxs, col, false)
+                cam.IgnoreZ(false)
+            end
+
+            if hitbox then
+                cam.IgnoreZ(hbWall)
+                if render.SetColorMaterial then render.SetColorMaterial() end
+                col3dTmp.r, col3dTmp.g, col3dTmp.b, col3dTmp.a = col.r, col.g, col.b, 190
+                for _, hb in ipairs(getHitboxList(ent)) do
+                    local m = ent:GetBoneMatrix(hb.bone)
+                    if m then
+                        render.DrawWireframeBox(m:GetTranslation(), m:GetAngles(), hb.mins, hb.maxs, col3dTmp, false)
+                    end
                 end
+                cam.IgnoreZ(false)
             end
-            continue
-        end
-        if not espAllowed(ent, ply) then continue end
-        NW.rememberEspPosition(ent, ply)
-        local col = entColor(ply, ent)
 
-        if box3d then
-            render.SetColorMaterial()
-            local mins, maxs = ent:GetCollisionBounds()
-            render.DrawWireframeBox(ent:GetPos(), ent:GetAngles(), mins, maxs, col, false)
-        end
-
-        if hitbox then
-            cam.IgnoreZ(hbWall)
-            render.SetColorMaterial()
-            local hcol = Color(col.r, col.g, col.b, 190)
-            for _, hb in ipairs(getHitboxList(ent)) do
-                local m = ent:GetBoneMatrix(hb.bone)
-                if m then
-                    render.DrawWireframeBox(m:GetTranslation(), m:GetAngles(), hb.mins, hb.maxs, hcol, false)
+            if viewline then
+                local from = ent:EyePos()
+                local to   = from + ent:EyeAngles():Forward() * vlen
+                vlineCfg.start = from
+                vlineCfg.endpos = to
+                vlineCfg.filter = ent
+                local tr   = util.TraceLine(vlineCfg) or vlineOut
+                local endp = tr.HitPos or to
+                cam.IgnoreZ(true)
+                if useLas then
+                    render.SetMaterial(laserMat)
+                    col3dTmp.r, col3dTmp.g, col3dTmp.b, col3dTmp.a = col.r, col.g, col.b, 220
+                    render.DrawBeam(from, endp, 2.2, 0, 1, col3dTmp)
+                else
+                    render.DrawLine(from, endp, col, false)
                 end
+                if render.SetColorMaterial then render.SetColorMaterial() end
+                col3dTmp.r, col3dTmp.g, col3dTmp.b, col3dTmp.a = col.r, col.g, col.b, 240
+                render.DrawSphere(endp, 2.2, 8, 8, col3dTmp)
+                cam.IgnoreZ(false)
             end
-            cam.IgnoreZ(false)
-        end
-
-        if viewline then
-            local from = ent:EyePos()
-            local to   = from + ent:EyeAngles():Forward() * vlen
-            local tr   = util.TraceLine({ start = from, endpos = to, filter = ent, mask = MASK_SHOT })
-            local endp = tr.HitPos or to
-            cam.IgnoreZ(true)
-            if not laserMat:IsError() then
-                render.SetMaterial(laserMat)
-                render.DrawBeam(from, endp, 2.2, 0, 1, Color(col.r, col.g, col.b, 220))
-            else
-                render.DrawLine(from, endp, col, false)
-            end
-            render.SetColorMaterial()
-            render.DrawSphere(endp, 2.2, 8, 8, Color(col.r, col.g, col.b, 240))
-            cam.IgnoreZ(false)
         end
     end
 end)
@@ -714,6 +868,7 @@ local function trackRagdollEnt(ent)
     end
 end
 hook.Add("OnEntityCreated", "nw_ragdoll_watch_add", function(ent)
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_ragdoll_chams")) then return end
     if timer and timer.Simple then
         timer.Simple(0, function() trackRagdollEnt(ent) end)
     else
@@ -1016,7 +1171,14 @@ function NW.pushShotChams(ent, kill, hg, hitPos)
                 for i = 0, (ent:GetNumPoseParameters() or 0) - 1 do
                     local pname = ent:GetPoseParameterName(i)
                     if pname and pname ~= "" then
-                        ghost:SetPoseParameter(pname, ent:GetPoseParameter(pname))
+                        local pv = ent:GetPoseParameter(pname)
+                        if pv ~= nil and ent.GetPoseParameterRange then
+                            local mn, mx = ent:GetPoseParameterRange(i)
+                            if mn and mx then pv = mn + (mx - mn) * pv end
+                        end
+                        if pv ~= nil then
+                            ghost:SetPoseParameter(pname, pv)
+                        end
                     end
                 end
             end
@@ -1044,11 +1206,16 @@ function NW.pushShotChams(ent, kill, hg, hitPos)
             old.model:Remove()
         end
     end
-    if cvarOn("cl_nw_soul_particles") and kill and NW.spawnSoulBurst then
-        NW.spawnSoulBurst(ent, cvarInt("cl_nw_soul_count", 18))
-    end
     return true
 end
+
+hook.Add("ShutDown", "nw_shot_chams_cleanup", NW.clearShotChams)
+hook.Add("PostCleanupMap", "nw_shot_chams_map_cleanup", NW.clearShotChams)
+
+local shotGlowCol  = Color(255, 255, 255, 255)
+local shotCoreCol  = Color(255, 255, 255, 255)
+local shotFlashCol = Color(255, 218, 90, 255)
+local shotBoxCol   = Color(120, 240, 255, 255)
 
 hook.Add("PostDrawTranslucentRenderables", "nw_shot_chams_draw", function(depth, sky, sky3d)
     if depth or sky3d or #NW.shotChams == 0 then return end
@@ -1119,11 +1286,11 @@ hook.Add("PostDrawTranslucentRenderables", "nw_shot_chams_draw", function(depth,
                 local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
                 local a = math.floor(255 * baseAlpha * (frac ^ 1.35))
                 local r, g, b = chamsColor(rainbow, cr, cg, cb, i * 24)
-                local glowCol = Color(r, g, b, math.floor(a * 0.35))
-                local coreCol = Color(math.min(255, r + 55), math.min(255, g + 55), math.min(255, b + 55), a)
+                shotGlowCol.r, shotGlowCol.g, shotGlowCol.b, shotGlowCol.a = r, g, b, math.floor(a * 0.35)
+                shotCoreCol.r, shotCoreCol.g, shotCoreCol.b, shotCoreCol.a = math.min(255, r + 55), math.min(255, g + 55), math.min(255, b + 55), a
                 for _, seg in ipairs(item.bones or {}) do
-                    render.DrawBeam(seg[1], seg[2], 3.8, 0, 1, glowCol)
-                    render.DrawBeam(seg[1], seg[2], 1.4, 0, 1, coreCol)
+                    render.DrawBeam(seg[1], seg[2], 3.8, 0, 1, shotGlowCol)
+                    render.DrawBeam(seg[1], seg[2], 1.4, 0, 1, shotCoreCol)
                 end
             end
         end
@@ -1134,26 +1301,34 @@ hook.Add("PostDrawTranslucentRenderables", "nw_shot_chams_draw", function(depth,
                 local item = NW.shotChams[i]
                 if item.capsule and item.capsule.pos then
                     local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
-                    local flashCol = (item.kill and killHl)
-                        and Color(255, 78, 98, math.floor(185 * (frac ^ 1.6)))
-                        or Color(255, 218, 90, math.floor(170 * (frac ^ 1.6)))
+                    if item.kill and killHl then
+                        shotFlashCol.r, shotFlashCol.g, shotFlashCol.b, shotFlashCol.a = 255, 78, 98, math.floor(185 * (frac ^ 1.6))
+                    else
+                        shotFlashCol.r, shotFlashCol.g, shotFlashCol.b, shotFlashCol.a = 255, 218, 90, math.floor(170 * (frac ^ 1.6))
+                    end
                     local sz = 16 * frac + 6
-                    render.DrawSprite(item.capsule.pos, sz, sz, flashCol)
+                    render.DrawSprite(item.capsule.pos, sz, sz, shotFlashCol)
                 end
             end
         end
 
         if render.DrawWireframeBox then
+            if render.SetColorMaterial then render.SetColorMaterial() end
             for i = 1, #NW.shotChams do
                 local item = NW.shotChams[i]
                 local cap = item.capsule
                 if cap and cap.pos then
                     local frac = math.Clamp(1 - ((now - item.born) / item.life), 0, 1)
                     local a = math.floor(245 * (frac ^ 1.25))
-                    local boxCol = (item.kill and killHl)
-                        and Color(255, 75, 95, a)
-                        or (item.hg == 1 and Color(255, 218, 80, a) or Color(120, 240, 255, a))
-                    render.DrawWireframeBox(cap.pos, cap.ang or Angle(0, 0, 0), cap.mins, cap.maxs, boxCol, not xqz)
+                    if item.kill and killHl then
+                        shotBoxCol.r, shotBoxCol.g, shotBoxCol.b = 255, 75, 95
+                    elseif item.hg == 1 then
+                        shotBoxCol.r, shotBoxCol.g, shotBoxCol.b = 255, 218, 80
+                    else
+                        shotBoxCol.r, shotBoxCol.g, shotBoxCol.b = 120, 240, 255
+                    end
+                    shotBoxCol.a = a
+                    render.DrawWireframeBox(cap.pos, cap.ang or Angle(0, 0, 0), cap.mins, cap.maxs, shotBoxCol, not xqz)
                 end
             end
         end
@@ -1161,14 +1336,174 @@ hook.Add("PostDrawTranslucentRenderables", "nw_shot_chams_draw", function(depth,
     end
 end)
 
+local btModelPool = {}
+
+function NW.clearBacktrackChams()
+    for _, mdl in pairs(btModelPool) do
+        if IsValid(mdl) and mdl.Remove then mdl:Remove() end
+    end
+    btModelPool = {}
+end
+
+hook.Add("ShutDown", "nw_bt_chams_cleanup", NW.clearBacktrackChams)
+hook.Add("PostCleanupMap", "nw_bt_chams_map_cleanup", NW.clearBacktrackChams)
+
+local function getPooledBtModel(mdlPath)
+    if type(mdlPath) ~= "string" or mdlPath == "" then return nil end
+    local ghost = btModelPool[mdlPath]
+    if IsValid(ghost) then return ghost end
+
+    local count = 0
+    for _ in pairs(btModelPool) do count = count + 1 end
+    if count >= 24 then NW.clearBacktrackChams() end
+
+    if ClientsideModel then
+        ghost = ClientsideModel(mdlPath, RENDERGROUP_TRANSLUCENT)
+        if IsValid(ghost) then
+            if ghost.SetNoDraw then ghost:SetNoDraw(true) end
+            btModelPool[mdlPath] = ghost
+            return ghost
+        end
+    end
+    return nil
+end
+
+local function applyRecordPose(ghost, rec)
+    if ghost.SetPos and rec.pos then ghost:SetPos(rec.pos) end
+    if ghost.SetAngles and rec.ang then ghost:SetAngles(rec.ang) end
+    if ghost.SetSkin then ghost:SetSkin(rec.skin or 0) end
+    if ghost.SetModelScale then ghost:SetModelScale(rec.scale or 1, 0) end
+    if ghost.SetSequence then ghost:SetSequence(rec.seq or 0) end
+    if ghost.SetCycle then ghost:SetCycle(rec.cycle or 0) end
+    if ghost.SetPoseParameter and rec.poses then
+        for pname, val in pairs(rec.poses) do
+            ghost:SetPoseParameter(pname, val)
+        end
+    end
+    if ghost.InvalidateBoneCache then ghost:InvalidateBoneCache() end
+    if ghost.SetupBones then ghost:SetupBones() end
+end
+
+hook.Add("PostDrawTranslucentRenderables", "nw_bt_chams_draw", function(depth, sky, sky3d)
+    if depth or sky3d then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_bt_chams")) then
+        if next(btModelPool) ~= nil then NW.clearBacktrackChams() end
+        return
+    end
+
+    local ply = LocalPlayer()
+    if not IsValid(ply) then return end
+
+    local mode = math.Clamp(cvarInt("cl_nw_bt_chams_mode", 0), 0, 2)
+    local mat = chamsMaterial(cvarInt("cl_nw_bt_chams_mat", 7))
+    local baseAlpha = math.Clamp(cvarInt("cl_nw_bt_chams_alpha", 45), 5, 100) / 100
+    local xqz = cvarOn("cl_nw_bt_chams_xqz")
+    local useGrad = cvarOn("cl_nw_bt_chams_grad")
+    local rainbow = cvarOn("cl_nw_bt_chams_rainbow")
+    local r1, g1, b1 = cvarInt("cl_nw_bt_chams_r", 115), cvarInt("cl_nw_bt_chams_g", 185), cvarInt("cl_nw_bt_chams_b", 255)
+    local r2, g2, b2 = cvarInt("cl_nw_bt_chams_r2", 175), cvarInt("cl_nw_bt_chams_g2", 90), cvarInt("cl_nw_bt_chams_b2", 255)
+    local maxMs = math.Clamp(cvarInt("cl_nw_backtrack_ms", 200), 50, 200)
+    local now = CurTime()
+
+    local targets = NW.effectTargets and NW.effectTargets(ply, espAllowed) or {}
+    if #targets == 0 then return end
+
+    local shootPos = ply.GetShootPos and ply:GetShootPos() or ply:GetPos()
+    local aimDir = ((NW.realAng or (ply.EyeAngles and ply:EyeAngles()) or Angle(0, 0, 0))):Forward()
+
+    for _, ent in ipairs(targets) do
+        if IsValid(ent) then
+            local recs = NW.getBacktrackRecords and NW.getBacktrackRecords(ent, maxMs, now, 6) or {}
+            if #recs > 0 then
+                local drawList = {}
+                if mode == 1 then
+                    local maxGhosts = 6
+                    if #recs <= maxGhosts then
+                        for i = 1, #recs do
+                            drawList[#drawList + 1] = { rec = recs[i], t = (i - 1) / math.max(1, #recs - 1) }
+                        end
+                    else
+                        for i = 0, maxGhosts - 1 do
+                            local idx = math.floor(1 + i * (#recs - 1) / (maxGhosts - 1) + 0.5)
+                            drawList[#drawList + 1] = { rec = recs[idx], t = i / (maxGhosts - 1) }
+                        end
+                    end
+                elseif mode == 2 then
+                    local best, bestAng
+                    for _, r in ipairs(recs) do
+                        local pt = r.head or r.center
+                        if pt then
+                            local dir = (pt - shootPos):GetNormalized()
+                            local a = math.deg(math.acos(math.Clamp(aimDir:Dot(dir), -1, 1)))
+                            if not bestAng or a < bestAng then
+                                best, bestAng = r, a
+                            end
+                        end
+                    end
+                    if best then
+                        drawList[1] = { rec = best, t = 1 }
+                    end
+                else
+                    drawList[1] = { rec = recs[1], t = 0 }
+                end
+
+                local mdlPath = (drawList[1] and drawList[1].rec.model ~= "" and drawList[1].rec.model) or (ent.GetModel and ent:GetModel())
+                local ghost = getPooledBtModel(mdlPath)
+                if IsValid(ghost) then
+                    for idx, item in ipairs(drawList) do
+                        local r, g, b
+                        if rainbow then
+                            r, g, b = chamsColor(true, r1, g1, b1, idx * 35)
+                        elseif useGrad and mode == 1 then
+                            r = r2 + (r1 - r2) * item.t
+                            g = g2 + (g1 - g2) * item.t
+                            b = b2 + (b1 - b2) * item.t
+                        else
+                            r, g, b = r1, g1, b1
+                        end
+
+                        local a = (mode == 1) and (baseAlpha * (0.35 + 0.65 * item.t)) or baseAlpha
+                        applyRecordPose(ghost, item.rec)
+                        render.MaterialOverride(mat)
+                        render.SetColorModulation(r / 255, g / 255, b / 255)
+                        if xqz then
+                            render.SetBlend(a * 0.65)
+                            cam.IgnoreZ(true)
+                            ghost:DrawModel()
+                        end
+                        render.SetBlend(a)
+                        cam.IgnoreZ(false)
+                        ghost:DrawModel()
+                    end
+                end
+            end
+        end
+    end
+
+    cam.IgnoreZ(false)
+    render.MaterialOverride()
+    render.SetBlend(1)
+    render.SetColorModulation(1, 1, 1)
+end)
+
+local haloQuantCol = Color(255, 255, 255, 255)
+local function quantizeColor(c)
+    haloQuantCol.r = math.floor((c.r or 0) / 16) * 16
+    haloQuantCol.g = math.floor((c.g or 0) / 16) * 16
+    haloQuantCol.b = math.floor((c.b or 0) / 16) * 16
+    haloQuantCol.a = c.a or 255
+    return haloQuantCol
+end
+
 hook.Add("PreDrawHalos", "nw_esp_glow", function()
-    if not cvarOn("cl_weapon_master_active") then return end
+    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
     local ply = LocalPlayer()
     if not IsValid(ply) then return end
 
     if cvarOn("cl_nw_glow") then
         local hidden, visible = espPalette()
         local vischeck = cvarOn("cl_nw_esp_visible")
+        local colormode = cvarInt("cl_nw_esp_colormode", 0)
         local style = cvarInt("cl_nw_glow_style", 0)
         local thick = cvarFloat("cl_nw_glow_thick", 4)
         local power = math.Clamp(cvarInt("cl_nw_glow_power", 3), 1, 12)
@@ -1181,18 +1516,25 @@ hook.Add("PreDrawHalos", "nw_esp_glow", function()
         if style == 1 then thick = thick * 0.5 end
         thick = math.max(thick, 0.5)
 
-        local targets = NW.effectTargets(ply,espAllowed)
+        local targets = NW.effectTargets(ply, espAllowed)
         if cvarOn("cl_nw_glow_focus") then
             local selected = {}
             for _, ent in ipairs(targets) do
-                if NW.isScannerTarget and NW.isScannerTarget(ent,ply,true) then selected[1]=ent break end
+                if NW.isScannerTarget and NW.isScannerTarget(ent, ply, true) then
+                    selected[1] = ent
+                    break
+                end
             end
             targets = selected
         end
-        NW.submitGroupedHalos(targets,function(ent)
-            local base = (vischeck and espSeen(ply,ent)) and visible or hidden
-            return pickModeColor(ply,ent,base)
-        end,thick,power,additive,walls)
+        NW.submitGroupedHalos(targets, function(ent)
+            local base = (vischeck and espSeen(ply, ent)) and visible or hidden
+            local c = pickModeColor(ply, ent, base)
+            if colormode == 1 or colormode == 2 then
+                return quantizeColor(c)
+            end
+            return c
+        end, thick, power, additive, walls)
     end
 
     if cvarOn("cl_nw_aura") and cvarOn("cl_nw_aura_selfglow") and ply:Alive() and ply:ShouldDrawLocalPlayer() then
@@ -1210,7 +1552,7 @@ end)
 local handsActive = false
 
 hook.Add("PreDrawPlayerHands", "nw_hands_chams_pre", function()
-    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hands_chams")) then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hands_chams")) then return end
 
     local mat   = chamsMaterial(cvarInt("cl_nw_hands_mat", 0))
     local alpha = math.Clamp(cvarInt("cl_nw_hands_alpha", 100), 5, 100) / 100
@@ -1236,7 +1578,7 @@ local inVmOverlay = false
 
 hook.Add("PreDrawViewModel", "nw_vm_chams_pre", function()
     if inVmOverlay then return end
-    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_chams")) then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_chams")) then return end
 
     local r, g, b = chamsColor(cvarOn("cl_nw_vm_rainbow"),
         cvarInt("cl_nw_vm_r", 255), cvarInt("cl_nw_vm_g", 120), cvarInt("cl_nw_vm_b", 80), 180)
@@ -1254,18 +1596,29 @@ hook.Add("PostDrawViewModel", "nw_vm_chams_post", function(vm)
         render.SetColorModulation(1, 1, 1)
         render.SetBlend(1)
     end
-    if cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_overlay") and IsValid(vm) then
+    if not (NW.isPanic and NW.isPanic()) and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_vm_overlay") and IsValid(vm) then
         inVmOverlay = true
         local r, g, b = chamsColor(cvarOn("cl_nw_vm_rainbow"),
             cvarInt("cl_nw_vm_r", 255), cvarInt("cl_nw_vm_g", 120), cvarInt("cl_nw_vm_b", 80), 180)
         render.MaterialOverride(chamsOverlayMaterial())
         render.SetColorModulation(r / 255, g / 255, b / 255)
         render.SetBlend(math.Clamp(cvarInt("cl_nw_vm_alpha", 100), 15, 100) / 100)
-        vm:DrawModel()
+        pcall(vm.DrawModel, vm)
         render.MaterialOverride()
         render.SetColorModulation(1, 1, 1)
         render.SetBlend(1)
         inVmOverlay = false
+    end
+end)
+
+hook.Add("PreDrawHUD", "nw_chams_hud_safety", function()
+    if handsActive or vmActive or inVmOverlay then
+        handsActive = false
+        vmActive = false
+        inVmOverlay = false
+        if render.MaterialOverride then render.MaterialOverride() end
+        if render.SetColorModulation then render.SetColorModulation(1, 1, 1) end
+        if render.SetBlend then render.SetBlend(1) end
     end
 end)
 
@@ -1313,13 +1666,17 @@ end
 if gameevent and gameevent.Listen then
     gameevent.Listen("entity_killed")
     hook.Add("entity_killed", "nw_soul_on_kill", function(data)
-        if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
+        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
         local mode = cvarInt("cl_nw_soul_mode", 0)
         if mode ~= 0 and mode ~= 2 then return end
         local vic = data and data.entindex_killed and Entity(data.entindex_killed)
         local lp = LocalPlayer()
         if IsValid(vic) and vic ~= lp and IsValid(lp) then
-            local isTgt = (vic:IsPlayer() and cvarOn("cl_nw_esp_players")) or (vic:IsNPC() and cvarOn("cl_nw_esp_npcs"))
+            local isPly = vic:IsPlayer()
+            if isPly and not cvarOn("cl_nw_esp_team") and lp:Team() ~= TEAM_UNASSIGNED and vic:Team() == lp:Team() then
+                return
+            end
+            local isTgt = (isPly and cvarOn("cl_nw_esp_players")) or (vic:IsNPC() and cvarOn("cl_nw_esp_npcs"))
             if isTgt and vic:GetPos():DistToSqr(lp:GetPos()) <= 3500 * 3500 then
                 NW.spawnSoulBurst(vic, cvarInt("cl_nw_soul_count", 18))
             end
@@ -1332,7 +1689,7 @@ hook.Add("Think", "nw_soul_aura_emit", function()
         NW.soulParticles = {}
         return
     end
-    if not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then return end
     local mode = cvarInt("cl_nw_soul_mode", 0)
     if mode ~= 1 and mode ~= 2 then return end
     local now = RealTime and RealTime() or CurTime()
@@ -1345,6 +1702,16 @@ hook.Add("Think", "nw_soul_aura_emit", function()
     end
 end)
 
+local soulLastStepFrame = -1
+local soulBeamCol = Color(255, 255, 255, 255)
+local soulGlowCol = Color(255, 255, 255, 255)
+local soulCoreCol = Color(255, 255, 255, 255)
+local soulPosTmp, soulTailTmp = Vector(0, 0, 0), Vector(0, 0, 0)
+
+hook.Add("PostCleanupMap", "nw_soul_cleanup", function()
+    NW.soulParticles = {}
+end)
+
 hook.Add("PostDrawTranslucentRenderables", "nw_soul_particles_draw", function(depth, sky, sky3d)
     if depth or sky3d or #NW.soulParticles == 0 then return end
     if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_soul_particles")) then
@@ -1352,46 +1719,71 @@ hook.Add("PostDrawTranslucentRenderables", "nw_soul_particles_draw", function(de
         return
     end
     local now = RealTime and RealTime() or CurTime()
-    local ft = math.Clamp(FrameTime and FrameTime() or 0.016, 0, 0.1)
+    local frame = FrameNumber and FrameNumber() or 0
+    local doStep = (frame ~= soulLastStepFrame)
+    if doStep then soulLastStepFrame = frame end
+    local ft = doStep and math.Clamp(FrameTime and FrameTime() or 0.016, 0, 0.1) or 0
     local cr, cg, cb = cvarInt("cl_nw_soul_r", 255), cvarInt("cl_nw_soul_g", 168), cvarInt("cl_nw_soul_b", 64)
     local rainbow = cvarOn("cl_nw_soul_rainbow")
     local glowMat = shotGlowMat and (not shotGlowMat.IsError or not shotGlowMat:IsError()) and shotGlowMat
     local beamMat = shotBeamMat and (not shotBeamMat.IsError or not shotBeamMat:IsError()) and shotBeamMat
-    local posTmp, tailTmp = Vector(0, 0, 0), Vector(0, 0, 0)
 
-    cam.IgnoreZ(true)
     for i = #NW.soulParticles, 1, -1 do
         local p = NW.soulParticles[i]
         local age = now - p.born
-        if age >= p.life then
+        if age >= p.life or age < -5 then
             table.remove(NW.soulParticles, i)
         else
             local frac = 1 - (age / p.life)
-            local curl = math.sin(now * 3.8 + p.phase) * 18
-            p.x = p.x + (p.vx + curl) * ft
-            p.y = p.y + (p.vy - curl * 0.7) * ft
-            p.z = p.z + p.vz * ft
+            if doStep and ft > 0 then
+                local curl = math.sin(now * 3.8 + p.phase) * 18
+                p.x = p.x + (p.vx + curl) * ft
+                p.y = p.y + (p.vy - curl * 0.7) * ft
+                p.z = p.z + p.vz * ft
+            end
             local r, g, b = chamsColor(rainbow, cr, cg, cb, i * 18)
-            local a = math.floor(235 * (frac ^ 1.25))
-            posTmp.x, posTmp.y, posTmp.z = p.x, p.y, p.z
-            tailTmp.x, tailTmp.y, tailTmp.z = p.x, p.y, p.z - 12 * frac
-            if beamMat then
-                render.SetMaterial(beamMat)
-                render.DrawBeam(posTmp, tailTmp, 2.2 * frac, 0, 1, Color(r, g, b, math.floor(a * 0.6)))
-            end
-            if glowMat then
-                render.SetMaterial(glowMat)
-                local sz = p.sz * (0.5 + 0.5 * frac)
-                render.DrawSprite(posTmp, sz, sz, Color(r, g, b, a))
-                render.DrawSprite(posTmp, sz * 0.4, sz * 0.4, Color(255, 255, 255, a))
-            end
+            p.dFrac = frac
+            p.dr, p.dg, p.db = r, g, b
+            p.da = math.floor(235 * (frac ^ 1.25))
+        end
+    end
+    local count = #NW.soulParticles
+    if count == 0 then return end
+
+    cam.IgnoreZ(true)
+    if beamMat then
+        render.SetMaterial(beamMat)
+        for i = 1, count do
+            local p = NW.soulParticles[i]
+            local frac = p.dFrac
+            soulPosTmp.x, soulPosTmp.y, soulPosTmp.z = p.x, p.y, p.z
+            soulTailTmp.x, soulTailTmp.y, soulTailTmp.z = p.x, p.y, p.z - 12 * frac
+            soulBeamCol.r, soulBeamCol.g, soulBeamCol.b, soulBeamCol.a = p.dr, p.dg, p.db, math.floor(p.da * 0.6)
+            render.DrawBeam(soulPosTmp, soulTailTmp, 2.2 * frac, 0, 1, soulBeamCol)
+        end
+    end
+    if glowMat then
+        render.SetMaterial(glowMat)
+        for i = 1, count do
+            local p = NW.soulParticles[i]
+            local frac = p.dFrac
+            soulPosTmp.x, soulPosTmp.y, soulPosTmp.z = p.x, p.y, p.z
+            local sz = p.sz * (0.5 + 0.5 * frac)
+            soulGlowCol.r, soulGlowCol.g, soulGlowCol.b, soulGlowCol.a = p.dr, p.dg, p.db, p.da
+            soulCoreCol.a = p.da
+            render.DrawSprite(soulPosTmp, sz, sz, soulGlowCol)
+            render.DrawSprite(soulPosTmp, sz * 0.4, sz * 0.4, soulCoreCol)
         end
     end
     cam.IgnoreZ(false)
 end)
 
-local ESP_PREFIXES = { "esp_font_roboto_", "esp_font_arial_", "esp_font_tahoma_",
-                       "esp_font_impact_", "esp_font_comic_", "esp_font_verdana_" }
+local ESP_PREFIXES = NW.ESP_FONT_PREFIXES or {
+    "esp_font_roboto_", "esp_font_arial_", "esp_font_tahoma_", "esp_font_impact_",
+    "esp_font_comic_", "esp_font_verdana_", "esp_font_smallpixel_", "esp_font_pixeltahoma_",
+    "esp_font_segoe_", "esp_font_consolas_", "esp_font_courier_", "esp_font_lucida_",
+    "esp_font_trebuchet_", "esp_font_calibri_",
+}
 
 local ESP_CVAR_NAMES = {
     "cl_weapon_wallhack", "cl_weapon_esp_width", "cl_nw_esp_boxstyle", "cl_nw_esp_corner", "cl_nw_esp_round",
@@ -1484,6 +1876,15 @@ local function hideAvatars()
         if IsValid(pnl) then pnl:SetVisible(false) end
     end
 end
+NW.hideAvatars = hideAvatars
+
+hook.Add("ShutDown", "nw_avatars_cleanup", function()
+    for ply, pnl in pairs(avatarPanels) do
+        if IsValid(pnl) then pnl:Remove() end
+        avatarPanels[ply] = nil
+    end
+    avatarsShown = false
+end)
 
 local function sweepAvatars(frame)
     for ply, pnl in pairs(avatarPanels) do
@@ -1528,23 +1929,57 @@ for i = 0, HEAD_STEPS do
     headCos[i], headSin[i] = math.cos(a), math.sin(a)
 end
 
-local itemCache, itemStamp = {}, 0
+local worldWeapons = setmetatable({}, { __mode = "k" })
+local itemCache, itemSeeded = {}, false
+
+local function trackWorldWeapon(ent)
+    if IsValid(ent) and ent.IsWeapon and ent:IsWeapon() then
+        worldWeapons[ent] = true
+    end
+end
+
+hook.Add("OnEntityCreated", "nw_item_esp_add", function(ent)
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_esp_items")) then return end
+    if IsValid(ent) and ent.IsWeapon and ent:IsWeapon() then
+        worldWeapons[ent] = true
+    elseif timer and timer.Simple then
+        timer.Simple(0, function() trackWorldWeapon(ent) end)
+    end
+end)
+
+hook.Add("EntityRemoved", "nw_item_esp_del", function(ent)
+    worldWeapons[ent] = nil
+end)
+
+hook.Add("PostCleanupMap", "nw_item_esp_reset", function()
+    worldWeapons = setmetatable({}, { __mode = "k" })
+    itemSeeded = false
+end)
+
 local function getDroppedWeapons()
-    local now = RealTime()
-    if now - itemStamp < 0.4 then return itemCache end
-    itemStamp = now
+    if not itemSeeded and ents and ents.GetAll then
+        itemSeeded = true
+        for _, e in ipairs(ents.GetAll()) do
+            if IsValid(e) and e.IsWeapon and e:IsWeapon() then
+                worldWeapons[e] = true
+            end
+        end
+    end
     local n = 0
-    local all = ents.GetAll()
-    for i = 1, #all do
-        local e = all[i]
-        if e:IsWeapon() and not IsValid(e:GetOwner()) then
+    for wep in pairs(worldWeapons) do
+        if not IsValid(wep) then
+            worldWeapons[wep] = nil
+        elseif not IsValid(wep:GetOwner()) then
             n = n + 1
-            itemCache[n] = e
+            itemCache[n] = wep
         end
     end
     for i = #itemCache, n + 1, -1 do itemCache[i] = nil end
     return itemCache
 end
+
+local itemNameCol = Color(255, 215, 85, 255)
+local itemBgCol   = Color(0, 0, 0, 255)
 
 local scrCol     = Color(255, 255, 255, 255)
 local scrCol2    = Color(0, 210, 255, 255)
@@ -1592,213 +2027,240 @@ hook.Add("HUDPaint", "weapon_global_hud", function()
     draw.NoTexture()
 
     for _, ent in ipairs(getTargets()) do
-        if not espAllowed(ent, ply) then continue end
-
-        local is_ply = ent:IsPlayer()
-        local pos    = ent:GetPos()
-        local dist   = myPos:Distance(pos)
-
-        local size_suffix = dist > 1500 and "small" or (dist < 400 and "large" or "medium")
-        local font        = style_prefix .. size_suffix
-
-        local base = (vischeck and espSeen(ply, ent)) and visible_col or hidden_col
-        base = pickModeColor(ply, ent, base)
-        if NW.isScannerTarget and NW.isScannerTarget(ent, ply) then
-            base = NW.skin.accent
-        end
-        local fade = 1
-        if S.fade then
-            local ref = S.maxdist > 0 and S.maxdist or 4000
-            fade = Lerp(math.Clamp(dist / ref, 0, 1), 1, 0.3)
-        end
-        local A = math.floor(255 * fade)
-        local col = scrCol
-        col.r, col.g, col.b, col.a = base.r, base.g, base.b, math.floor(base.a * fade)
-
-        local col2 = scrCol2
-        col2.r, col2.g, col2.b, col2.a = S.gr2, S.gg2, S.gb2, col.a
-
-        local center = ent:WorldSpaceCenter()
-        local target_screen = center:ToScreen()
-
-        if S.offscreen and not target_screen.visible then
-            local ply_angles = ply:EyeAngles()
-            local dir = (center - ply:GetShootPos()):GetNormalized()
-            local dot = ply_angles:Forward():Dot(dir)
-            local right_dot = ply_angles:Right():Dot(dir)
-
-            local angle = math.deg(math.acos(math.Clamp(dot, -1, 1)))
-            if right_dot < 0 then angle = 360 - angle end
-            angle = angle - 90
-
-            local arrow_x = (scr_w / 2) + math.cos(math.rad(angle)) * S.arrow_r
-            local arrow_y = (scr_h / 2) + math.sin(math.rad(angle)) * S.arrow_r
-            draw_pointer(arrow_x, arrow_y, angle, S.arrow_s, col)
-        end
-
-        local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
-        vHead.x, vHead.y, vHead.z = center.x, center.y, pos.z + maxs.z + 2
-        vFeet.x, vFeet.y, vFeet.z = center.x, center.y, pos.z + mins.z - 2
-        local s_head, s_feet = vHead:ToScreen(), vFeet:ToScreen()
-
-        if S.snap and target_screen.visible then
-            local tx, ty = target_screen.x, target_screen.y
-            if S.snap_target == 0 and s_feet.visible then
-                tx, ty = s_feet.x, s_feet.y
-            elseif S.snap_target == 2 and s_head.visible then
-                tx, ty = s_head.x, s_head.y
+        if IsValid(ent) and ent.IsDormant and ent:IsDormant() then
+            local last = NW.lastEspPosition and NW.lastEspPosition(ent, ply)
+            if last then
+                local age = math.max(0, RealTime() - last.time)
+                local alpha = math.Clamp(math.floor(190 * (1 - age / 30)), 25, 190)
+                local head, feet = last.head:ToScreen(), last.feet:ToScreen()
+                if head.visible and feet.visible then
+                    local bx, by, bw, bh = NW.projectedEspBox(head, feet, S.width)
+                    if bh >= 6 and bw >= 4 then
+                        scrCol.r, scrCol.g, scrCol.b, scrCol.a = hidden_col.r, hidden_col.g, hidden_col.b, alpha
+                        txtBlack.a = alpha
+                        if S.box then drawBox(bx, by, bw, bh, scrCol, scrCol, false, S.style, S.corner, S.round, S.outline) end
+                        drawGlowText(NW.L("Last seen") .. " " .. math.floor(age) .. "s",
+                            small_font, head.x, by - 3, scrCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, txtBlack, false, scrCol)
+                    end
+                end
             end
-            draw_snapline(start_x, start_y, tx, ty, col, col2, S.snap_style, S.snap_thick, S.snap_outline, S.snap_glow, S.snap_dot)
-        end
+        elseif espAllowed(ent, ply) then
+            if NW.rememberEspPosition then NW.rememberEspPosition(ent, ply) end
 
-        if s_head.visible and s_feet.visible then
-            local bx, by, bw, bh = NW.projectedEspBox(s_head, s_feet, S.width)
+            local is_ply = ent:IsPlayer()
+            local pos    = ent:GetPos()
+            local dist   = myPos:Distance(pos)
 
-            if bh >= 6 and bw >= 4 then
-                if S.box then
-                    if S.fill > 0 then drawFill(bx, by, bw, bh, col, col2, S.fill, S.fill_a) end
-                    if S.boxglow then
-                        drawBoxGlow(bx, by, bw, bh, col, col2, S.boxgrad, S.style, S.corner, S.round, S.boxglow_size, S.boxglow_alpha)
-                    end
-                    drawBox(bx, by, bw, bh, col, col2, S.boxgrad, S.style, S.corner, S.round, S.outline)
+            local size_suffix = dist > 1500 and "small" or (dist < 400 and "large" or "medium")
+            local font        = style_prefix .. size_suffix
+
+            local base = (vischeck and espSeen(ply, ent)) and visible_col or hidden_col
+            base = pickModeColor(ply, ent, base)
+            if NW.isScannerTarget and NW.isScannerTarget(ent, ply) then
+                base = NW.skin.accent
+            end
+            local fade = 1
+            if S.fade then
+                local ref = S.maxdist > 0 and S.maxdist or 4000
+                fade = Lerp(math.Clamp(dist / ref, 0, 1), 1, 0.3)
+            end
+            local A = math.floor(255 * fade)
+            local col = scrCol
+            col.r, col.g, col.b, col.a = base.r, base.g, base.b, math.floor(base.a * fade)
+
+            local col2 = scrCol2
+            col2.r, col2.g, col2.b, col2.a = S.gr2, S.gg2, S.gb2, col.a
+
+            local center = ent:WorldSpaceCenter()
+            local target_screen = center:ToScreen()
+
+            if S.offscreen and (not target_screen.visible or target_screen.x < 0 or target_screen.x > scr_w or target_screen.y < 0 or target_screen.y > scr_h) then
+                local ply_angles = ply:EyeAngles()
+                local dir = (center - ply:GetShootPos()):GetNormalized()
+                local angRad = math.atan2(-ply_angles:Up():Dot(dir), ply_angles:Right():Dot(dir))
+                local angle = math.deg(angRad)
+                local arrow_x = (scr_w * 0.5) + math.cos(angRad) * S.arrow_r
+                local arrow_y = (scr_h * 0.5) + math.sin(angRad) * S.arrow_r
+                draw_pointer(arrow_x, arrow_y, angle, S.arrow_s, col)
+            end
+
+            local mins, maxs = ent:OBBMins(), ent:OBBMaxs()
+            vHead.x, vHead.y, vHead.z = center.x, center.y, pos.z + maxs.z + 2
+            vFeet.x, vFeet.y, vFeet.z = center.x, center.y, pos.z + mins.z - 2
+            local s_head, s_feet = vHead:ToScreen(), vFeet:ToScreen()
+
+            if S.snap and target_screen.visible then
+                local tx, ty = target_screen.x, target_screen.y
+                if S.snap_target == 0 and s_feet.visible then
+                    tx, ty = s_feet.x, s_feet.y
+                elseif S.snap_target == 2 and s_head.visible then
+                    tx, ty = s_head.x, s_head.y
                 end
+                draw_snapline(start_x, start_y, tx, ty, col, col2, S.snap_style, S.snap_thick, S.snap_outline, S.snap_glow, S.snap_dot)
+            end
 
-                txtWhite.a, txtBlack.a = A, A
+            local bh = nil
+            if s_head.visible and s_feet.visible then
+                local bx, by, bw, boxH = NW.projectedEspBox(s_head, s_feet, S.width)
+                bh = boxH
 
-                local idx = 0
-                if S.health then
-                    local hp, maxhp = ent:Health(), ent:GetMaxHealth()
-                    if maxhp <= 0 then maxhp = math.max(hp, 1) end
-                    local targetFrac = math.Clamp(hp / maxhp, 0, 1)
-                    local frac = targetFrac
-                    if S.baranim then
-                        local prev = hpAnimCache[ent] or targetFrac
-                        frac = Lerp(math.Clamp(ft * 12, 0, 1), prev, targetFrac)
-                        hpAnimCache[ent] = frac
-                    end
-                    local hc = healthColor(frac)
-                    drawBar(bx, by, bw, bh, frac, S.hp_side, idx, hc, hpLowCol, A,
-                        (S.hp_num and targetFrac < 1) and hp or nil, small_font, S.barglow, S.bargrad)
-                    idx = idx + 1
-                end
-                if S.armor and is_ply and ent:Armor() > 0 then
-                    drawBar(bx, by, bw, bh, math.Clamp(ent:Armor() / 100, 0, 1), S.hp_side, idx,
-                        armorCol, armorCol2, A, nil, small_font, S.barglow, S.bargrad)
-                    idx = idx + 1
-                end
-
-                local bottomOff = 3
-                if S.ammo and ent.GetActiveWeapon then
-                    local wep = ent:GetActiveWeapon()
-                    if IsValid(wep) then
-                        local clip = wep:Clip1()
-                        local maxc = wep:GetMaxClip1()
-                        if clip and clip >= 0 and maxc and maxc > 0 then
-                            local afrac = math.Clamp(clip / maxc, 0, 1)
-                            local albl  = (S.ammo_num and clip < maxc) and (clip .. "/" .. maxc) or nil
-                            bottomOff = bottomOff + drawBottomBar(bx, by, bw, bh, afrac, ammoCol, ammoCol2, A, albl, small_font, S.barglow, S.bargrad)
-                            if albl then bottomOff = bottomOff + lineH(small_font) - 2 end
+                if bh >= 6 and bw >= 4 then
+                    if S.box then
+                        if S.fill > 0 then drawFill(bx, by, bw, bh, col, col2, S.fill, S.fill_a) end
+                        if S.boxglow then
+                            drawBoxGlow(bx, by, bw, bh, col, col2, S.boxgrad, S.style, S.corner, S.round, S.boxglow_size, S.boxglow_alpha)
                         end
+                        drawBox(bx, by, bw, bh, col, col2, S.boxgrad, S.style, S.corner, S.round, S.outline)
                     end
-                end
 
-                local label = ""
-                if S.name then
-                    label = is_ply and ent:Nick() or language.GetPhrase(ent:GetClass())
-                    label = label:lower()
-                end
-                if S.hptext then
-                    label = (label ~= "" and (label .. " ") or "") .. "[" .. ent:Health() .. "hp]"
-                end
-                if label ~= "" then
-                    drawGlowText(label, font, s_head.x, by - 3, txtWhite,
-                        TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, txtBlack, S.outglow, col)
-                end
+                    txtWhite.a, txtBlack.a = A, A
 
-                if S.avatar and is_ply and not ent:IsBot() then
-                    local asz = math.Clamp(math.floor(bh * 0.28), 12, S.avatar_max)
-                    local top = by - 3
-                    if label ~= "" then top = top - lineH(font) end
-                    local ax = math.floor(s_head.x - asz / 2)
-                    local ay = math.floor(top - asz - 3)
-                    surface.SetDrawColor(col.r, col.g, col.b, col.a)
-                    surface.DrawRect(ax - 1, ay - 1, asz + 2, asz + 2)
-                    placeAvatar(ent, ax, ay, asz, A, frame)
-                end
-
-                local ty, lh = s_feet.y + bottomOff, lineH(font)
-                if S.weapon and ent.GetActiveWeapon then
-                    local wep = ent:GetActiveWeapon()
-                    if IsValid(wep) then
-                        local n = wep:GetPrintName() or wep:GetClass()
-                        if n:sub(1, 1) == "#" then n = language.GetPhrase(n:sub(2)) end
-                        txtGrey.a = A
-                        drawGlowText(n:lower(), font, s_feet.x, ty, txtGrey,
-                            TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, txtBlack, S.outglow, col)
-                        ty = ty + lh
+                    local idx = 0
+                    local hasArmorBar = S.armor and is_ply and ent:Armor() > 0
+                    local hpNumText = nil
+                    if S.health then
+                        local hp, maxhp = ent:Health(), ent:GetMaxHealth()
+                        if maxhp <= 0 then maxhp = math.max(hp, 1) end
+                        local targetFrac = math.Clamp(hp / maxhp, 0, 1)
+                        local frac = targetFrac
+                        if S.baranim then
+                            local prev = hpAnimCache[ent] or targetFrac
+                            frac = Lerp(math.Clamp(ft * 12, 0, 1), prev, targetFrac)
+                            hpAnimCache[ent] = frac
+                        end
+                        local hc = healthColor(frac)
+                        if S.hp_num and targetFrac < 1 then hpNumText = hp end
+                        drawBar(bx, by, bw, bh, frac, S.hp_side, idx, hc, hpLowCol, A,
+                            hpNumText, small_font, S.barglow, S.bargrad, hasArmorBar and 1 or 0)
+                        idx = idx + 1
                     end
-                end
-                if S.dist then
-                    txtDist.a = A
-                    drawGlowText(math.Round(dist * 0.01905) .. "m", font, s_feet.x, ty,
-                        txtDist, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, txtBlack, S.outglow, col)
-                end
-
-                if S.flags and is_ply then
-                    local fx = bx + bw + 6
-                    if S.hp_side == 1 then fx = fx + idx * 6 + ((S.health and S.hp_num) and 16 or 0) end
-                    local fy, slh = by, lineH(small_font)
-                    for _, fl in ipairs(espFlags(ent, not S.armor)) do
-                        flagCol.r, flagCol.g, flagCol.b, flagCol.a = fl[2].r, fl[2].g, fl[2].b, A
-                        drawGlowText(fl[1], small_font, fx, fy, flagCol,
-                            TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, txtBlack, S.outglow, fl[2])
-                        fy = fy + slh
+                    if hasArmorBar then
+                        drawBar(bx, by, bw, bh, math.Clamp(ent:Armor() / 100, 0, 1), S.hp_side, idx,
+                            armorCol, armorCol2, A, nil, small_font, S.barglow, S.bargrad)
+                        idx = idx + 1
                     end
-                end
-            end
-        end
 
-        if S.headdot then
-            local hp = get_head_pos(ent):ToScreen()
-            if hp.visible then
-                if S.headstyle == 0 then
-                    dotBlack.a = A
-                    draw.RoundedBox(4, hp.x - 4, hp.y - 4, 8, 8, dotBlack)
-                    draw.RoundedBox(3, hp.x - 3, hp.y - 3, 6, 6, col)
-                else
-                    local hr = math.Clamp(bh and (bh * 0.085) or 6, 3, 18)
-                    if S.headstyle == 2 then
-                        for g = 1, 4 do
-                            local ga = math.floor(col.a * 0.22 * (1 - (g - 1) / 4))
-                            surface.SetDrawColor(col.r, col.g, col.b, ga)
-                            local gr = hr + g
-                            for i = 1, HEAD_STEPS do
-                                surface.DrawLine(
-                                    hp.x + headCos[i - 1] * gr, hp.y + headSin[i - 1] * gr,
-                                    hp.x + headCos[i] * gr,     hp.y + headSin[i] * gr
-                                )
+                    local bottomOff = 3
+                    if S.ammo and ent.GetActiveWeapon then
+                        local wep = ent:GetActiveWeapon()
+                        if IsValid(wep) then
+                            local clip = wep:Clip1()
+                            local maxc = wep:GetMaxClip1()
+                            if clip and clip >= 0 and maxc and maxc > 0 then
+                                local afrac = math.Clamp(clip / maxc, 0, 1)
+                                local albl  = (S.ammo_num and clip < maxc) and (clip .. "/" .. maxc) or nil
+                                bottomOff = bottomOff + drawBottomBar(bx, by, bw, bh, afrac, ammoCol, ammoCol2, A, albl, small_font, S.barglow, S.bargrad)
+                                if albl then bottomOff = bottomOff + lineH(small_font) - 2 end
                             end
                         end
                     end
-                    surface.SetDrawColor(0, 0, 0, math.floor(A * 0.8))
-                    for i = 1, HEAD_STEPS do
-                        surface.DrawLine(
-                            hp.x + headCos[i - 1] * (hr + 1), hp.y + headSin[i - 1] * (hr + 1),
-                            hp.x + headCos[i] * (hr + 1),     hp.y + headSin[i] * (hr + 1)
-                        )
+
+                    local label = ""
+                    if S.name then
+                        label = is_ply and ent:Nick() or language.GetPhrase(ent:GetClass())
                     end
-                    surface.SetDrawColor(col.r, col.g, col.b, col.a)
-                    for i = 1, HEAD_STEPS do
-                        surface.DrawLine(
-                            hp.x + headCos[i - 1] * hr, hp.y + headSin[i - 1] * hr,
-                            hp.x + headCos[i] * hr,     hp.y + headSin[i] * hr
-                        )
+                    if S.hptext then
+                        label = (label ~= "" and (label .. " ") or "") .. "[" .. ent:Health() .. "hp]"
+                    end
+                    if label ~= "" then
+                        drawGlowText(label, font, s_head.x, by - 3, txtWhite,
+                            TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, txtBlack, S.outglow, col)
+                    end
+
+                    if S.avatar and is_ply and not ent:IsBot() then
+                        local asz = math.Clamp(math.floor(bh * 0.28), 12, S.avatar_max)
+                        local top = by - 3
+                        if label ~= "" then top = top - lineH(font) end
+                        local ax = math.floor(s_head.x - asz / 2)
+                        local ay = math.floor(top - asz - 3)
+                        surface.SetDrawColor(col.r, col.g, col.b, col.a)
+                        surface.DrawRect(ax - 1, ay - 1, asz + 2, asz + 2)
+                        placeAvatar(ent, ax, ay, asz, A, frame)
+                    end
+
+                    local ty, lh = s_feet.y + bottomOff, lineH(font)
+                    if S.weapon and ent.GetActiveWeapon then
+                        local wep = ent:GetActiveWeapon()
+                        if IsValid(wep) then
+                            local n = wep:GetPrintName() or wep:GetClass()
+                            if n:sub(1, 1) == "#" then n = language.GetPhrase(n:sub(2)) end
+                            txtGrey.a = A
+                            drawGlowText(n, font, s_feet.x, ty, txtGrey,
+                                TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, txtBlack, S.outglow, col)
+                            ty = ty + lh
+                        end
+                    end
+                    if S.dist then
+                        txtDist.a = A
+                        drawGlowText(math.Round(dist * 0.01905) .. "m", font, s_feet.x, ty,
+                            txtDist, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, txtBlack, S.outglow, col)
+                    end
+
+                    if S.flags and is_ply then
+                        local fx = bx + bw + 6
+                        if S.hp_side == 1 then
+                            fx = fx + idx * 6
+                            if hpNumText ~= nil then
+                                surface.SetFont(small_font)
+                                local nw = surface.GetTextSize(tostring(hpNumText)) or 16
+                                fx = fx + nw + 4
+                            end
+                        end
+                        local fy, slh = by, lineH(small_font)
+                        local flagsArr, flagsCount = espFlags(ent, not S.armor)
+                        for fi = 1, flagsCount do
+                            local fl = flagsArr[fi]
+                            flagCol.r, flagCol.g, flagCol.b, flagCol.a = fl[2].r, fl[2].g, fl[2].b, A
+                            drawGlowText(fl[1], small_font, fx, fy, flagCol,
+                                TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, txtBlack, S.outglow, fl[2])
+                            fy = fy + slh
+                        end
                     end
                 end
             end
-        end
 
-        if S.skeleton then draw_skeleton(ent, col, S.skel_glow, S.skel_thick) end
+            if S.headdot then
+                local hp = get_head_pos(ent):ToScreen()
+                if hp.visible then
+                    if S.headstyle == 0 then
+                        dotBlack.a = A
+                        draw.RoundedBox(4, hp.x - 4, hp.y - 4, 8, 8, dotBlack)
+                        draw.RoundedBox(3, hp.x - 3, hp.y - 3, 6, 6, col)
+                    else
+                        local hr = math.Clamp(bh and (bh * 0.085) or 6, 3, 18)
+                        if S.headstyle == 2 then
+                            for g = 1, 4 do
+                                local ga = math.floor(col.a * 0.22 * (1 - (g - 1) / 4))
+                                surface.SetDrawColor(col.r, col.g, col.b, ga)
+                                local gr = hr + g
+                                for i = 1, HEAD_STEPS do
+                                    surface.DrawLine(
+                                        hp.x + headCos[i - 1] * gr, hp.y + headSin[i - 1] * gr,
+                                        hp.x + headCos[i] * gr,     hp.y + headSin[i] * gr
+                                    )
+                                end
+                            end
+                        end
+                        surface.SetDrawColor(0, 0, 0, math.floor(A * 0.8))
+                        for i = 1, HEAD_STEPS do
+                            surface.DrawLine(
+                                hp.x + headCos[i - 1] * (hr + 1), hp.y + headSin[i - 1] * (hr + 1),
+                                hp.x + headCos[i] * (hr + 1),     hp.y + headSin[i] * (hr + 1)
+                            )
+                        end
+                        surface.SetDrawColor(col.r, col.g, col.b, col.a)
+                        for i = 1, HEAD_STEPS do
+                            surface.DrawLine(
+                                hp.x + headCos[i - 1] * hr, hp.y + headSin[i - 1] * hr,
+                                hp.x + headCos[i] * hr,     hp.y + headSin[i] * hr
+                            )
+                        end
+                    end
+                end
+            end
+
+            if S.skeleton then draw_skeleton(ent, col, S.skel_glow, S.skel_thick) end
+        end
     end
 
     if S.avatar then sweepAvatars(frame) end
@@ -1816,10 +2278,10 @@ hook.Add("HUDPaint", "weapon_global_hud", function()
                         local ia = math.floor(235 * fade)
                         local name = wep:GetPrintName() or wep:GetClass()
                         if name:sub(1, 1) == "#" then name = language.GetPhrase(name:sub(2)) end
-                        local ic = Color(255, 215, 85, ia)
-                        local ib = Color(0, 0, 0, ia)
-                        drawGlowText(name:upper(), small_font, sp.x, sp.y - 2, ic,
-                            TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, ib, S.outglow, ic)
+                        itemNameCol.a = ia
+                        itemBgCol.a = ia
+                        drawGlowText(name, small_font, sp.x, sp.y - 2, itemNameCol,
+                            TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM, itemBgCol, S.outglow, itemNameCol)
                         local clip = wep.Clip1 and wep:Clip1() or -1
                         local maxc = wep.GetMaxClip1 and wep:GetMaxClip1() or -1
                         if clip >= 0 and maxc > 0 then
@@ -1837,39 +2299,69 @@ hook.Add("HUDPaint", "weapon_global_hud", function()
     end
 
     if cvarOn("cl_weapon_aimbot_toggle") and cvarOn("cl_weapon_show_fov") and cvarFloat("cl_weapon_fov", 10) < 89 then
-        local radius = math.tan(math.rad(cvarFloat("cl_weapon_fov"))) / math.tan(math.rad((curFov or ply:GetFOV()) / 2)) * (scr_h / 2)
+        local fov = math.max(curFov or (ply.GetFOV and ply:GetFOV()) or 90, 1)
+        local radius = math.tan(math.rad(cvarFloat("cl_weapon_fov"))) / (math.tan(math.rad(fov * 0.5)) * 0.75) * (scr_h * 0.5)
         local fov_col = cvarOn("cl_weapon_fov_rainbow") and HSVToColor((CurTime() * 50) % 360, 1, 1) or fovWhite
 
+        local cx, cy = scr_w * 0.5, scr_h * 0.5
+        surface.SetDrawColor(0, 0, 0, math.floor((fov_col.a or 120) * 0.75))
+        for i = 1, FOV_STEPS do
+            surface.DrawLine(cx + fovCos[i - 1] * (radius + 1), cy + fovSin[i - 1] * (radius + 1),
+                             cx + fovCos[i] * (radius + 1),     cy + fovSin[i] * (radius + 1))
+        end
         surface.SetDrawColor(fov_col.r, fov_col.g, fov_col.b, fov_col.a)
-        local cx, cy = scr_w / 2, scr_h / 2
         for i = 1, FOV_STEPS do
             surface.DrawLine(cx + fovCos[i - 1] * radius, cy + fovSin[i - 1] * radius,
-                             cx + fovCos[i] * radius, cy + fovSin[i] * radius)
+                             cx + fovCos[i] * radius,     cy + fovSin[i] * radius)
         end
     end
 end)
 
 local tpScopeBlend = 1
 local tpScopeBlending = false
-local tpWepTagged = nil
+local tpWepOrig = setmetatable({}, { __mode = "k" })
+
+local function restoreTpWeapons(keepWep)
+    for w, orig in pairs(tpWepOrig) do
+        if not IsValid(w) then
+            tpWepOrig[w] = nil
+        elseif w ~= keepWep then
+            if w.SetColor and orig.col then w:SetColor(orig.col) end
+            if w.SetRenderMode and orig.mode ~= nil then w:SetRenderMode(orig.mode) end
+            tpWepOrig[w] = nil
+        end
+    end
+end
 
 hook.Add("PrePlayerDraw", "nw_tp_scope_pre", function(ply)
     if ply ~= LocalPlayer() then return end
-    local active = cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_thirdperson") and cvarOn("cl_nw_tp_scope_blend")
-    local scoped = active and NW.isPlayerScoped and NW.isPlayerScoped(ply) or false
+    local active = not (NW.isPanic and NW.isPanic()) and cvarOn("cl_weapon_master_active")
+        and cvarOn("cl_nw_thirdperson") and cvarOn("cl_nw_tp_scope_blend")
+    if not active then
+        tpScopeBlend = 1
+        restoreTpWeapons(nil)
+        return
+    end
+    local scoped = NW.isPlayerScoped and NW.isPlayerScoped(ply) or false
     local target = scoped and (math.Clamp(cvarInt("cl_nw_tp_scope_alpha", 25), 0, 95) / 100) or 1
     tpScopeBlend = Lerp(math.Clamp(FrameTime() * 14, 0, 1), tpScopeBlend, target)
 
     local wep = ply:GetActiveWeapon()
-    if IsValid(wep) then
-        if tpScopeBlend < 0.98 then
-            wep:SetRenderMode(RENDERMODE_TRANSALPHA)
-            wep:SetColor(Color(255, 255, 255, math.floor(255 * tpScopeBlend)))
-            tpWepTagged = wep
-        elseif IsValid(tpWepTagged) then
-            tpWepTagged:SetColor(Color(255, 255, 255, 255))
-            tpWepTagged = nil
+    if IsValid(wep) and tpScopeBlend < 0.98 then
+        restoreTpWeapons(wep)
+        local rec = tpWepOrig[wep]
+        if not rec then
+            local oc = wep.GetColor and wep:GetColor() or Color(255, 255, 255, 255)
+            local om = wep.GetRenderMode and wep:GetRenderMode() or RENDERMODE_NORMAL
+            rec = { col = Color(oc.r or 255, oc.g or 255, oc.b or 255, oc.a or 255), mode = om }
+            tpWepOrig[wep] = rec
         end
+        if wep.SetRenderMode then wep:SetRenderMode(RENDERMODE_TRANSALPHA) end
+        if wep.SetColor then
+            wep:SetColor(Color(rec.col.r, rec.col.g, rec.col.b, math.floor((rec.col.a or 255) * tpScopeBlend)))
+        end
+    else
+        restoreTpWeapons(nil)
     end
 
     if tpScopeBlend < 0.99 then
@@ -1885,6 +2377,21 @@ hook.Add("PostPlayerDraw", "nw_tp_scope_post", function(ply)
     render.SetBlend(1)
 end)
 
+hook.Add("PostDrawEffects", "nw_tp_scope_safety", function()
+    if tpScopeBlending then
+        tpScopeBlending = false
+        if render and render.SetBlend then render.SetBlend(1) end
+    end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_thirdperson") and cvarOn("cl_nw_tp_scope_blend")) then
+        tpScopeBlend = 1
+        restoreTpWeapons(nil)
+    end
+end)
+
+hook.Add("ShutDown", "nw_tp_scope_shutdown", function()
+    restoreTpWeapons(nil)
+end)
+
 NW.drawBoxGlow     = drawBoxGlow
 NW.drawBox         = drawBox
 NW.drawFill        = drawFill
@@ -1893,8 +2400,9 @@ NW.drawBottomBar   = drawBottomBar
 NW.drawGlowText    = drawGlowText
 NW.draw_thick_line = draw_thick_line
 NW.draw_snapline   = draw_snapline
-NW.chamsMaterial   = chamsMaterial
-NW.skeleton_map    = skeleton_map
+NW.chamsMaterial        = chamsMaterial
+NW.chamsOverlayMaterial = chamsOverlayMaterial
+NW.skeleton_map         = skeleton_map
 NW.espPalette      = espPalette
 NW.healthColor     = healthColor
 NW.getHitboxList   = getHitboxList

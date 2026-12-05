@@ -22,11 +22,11 @@ NW.skin = {
     sub    = "GRAPHITE",
 }
 
-surface.CreateFont("nw_ui_title", { font = "Roboto", size = 24, weight = 800, antialias = true })
-surface.CreateFont("nw_ui_tab",   { font = "Roboto", size = 16, weight = 700, antialias = true })
-surface.CreateFont("nw_ui_text",  { font = "Roboto", size = 15, weight = 500, antialias = true })
-surface.CreateFont("nw_ui_small", { font = "Roboto", size = 13, weight = 600, antialias = true })
-surface.CreateFont("nw_ui_cat",   { font = "Roboto", size = 11, weight = 800, antialias = true })
+surface.CreateFont("nw_ui_title", { font = "Roboto", size = 24, weight = 800, antialias = true, extended = true })
+surface.CreateFont("nw_ui_tab",   { font = "Roboto", size = 16, weight = 700, antialias = true, extended = true })
+surface.CreateFont("nw_ui_text",  { font = "Roboto", size = 15, weight = 500, antialias = true, extended = true })
+surface.CreateFont("nw_ui_small", { font = "Roboto", size = 13, weight = 600, antialias = true, extended = true })
+surface.CreateFont("nw_ui_cat",   { font = "Roboto", size = 11, weight = 800, antialias = true, extended = true })
 
 local gearMat = Material("nw_icons/gear.png", "smooth")
 NW.openGears = NW.openGears or { ["cl_weapon_aimbot_toggle"] = true }
@@ -47,6 +47,12 @@ local MULTI_TOGGLE_CARDS = {
     ["Removals"] = true,
     ["Scope options"] = true,
     ["Damage threshold"] = true,
+    ["Bind list widget"] = true,
+    ["Night mode"] = true,
+    ["Props & Asus"] = true,
+    ["Custom skybox"] = true,
+    ["Atmosphere & stars"] = true,
+    ["Event logs"] = true,
 }
 
 local function LerpColor(t, a, b)
@@ -297,6 +303,42 @@ local function slimScroll(scroll)
     vbar.btnDown.Paint = function() end
     vbar.btnGrip.Paint = function(self, w, h) draw.RoundedBox(3, 0, 0, w, h, NW.skin.line) end
 end
+
+local function styleDropdownMenu(menu, rowHeight, maxVisible)
+    if not menu then return end
+    local rh = rowHeight or 28
+    local limit = maxVisible or 10
+    menu.Paint = function(_, mw, mh)
+        draw.RoundedBox(NW.skin.r, 0, 0, mw, mh, NW.skin.line)
+        draw.RoundedBox(NW.skin.r, 1, 1, mw - 2, mh - 2, NW.skin.panel)
+        return true
+    end
+    if menu.GetVBar then
+        local vbar = menu:GetVBar()
+        if vbar then
+            vbar:SetWide(7)
+            vbar:SetHideButtons(true)
+            vbar.Paint = function(_, vw, vh)
+                draw.RoundedBox(3, 1, 3, vw - 2, math.max(0, vh - 6), Color(0, 0, 0, 75))
+            end
+            if vbar.btnUp then vbar.btnUp.Paint = function() end end
+            if vbar.btnDown then vbar.btnDown.Paint = function() end end
+            if vbar.btnGrip then
+                vbar.btnGrip.Paint = function(self, vw, vh)
+                    local active = (self.IsHovered and self:IsHovered()) or self.Depressed
+                    local gc = active and NW.skin.accent or NW.skin.dim
+                    draw.RoundedBox(3, 1, 0, vw - 2, vh, Color(gc.r, gc.g, gc.b, active and 235 or 150))
+                end
+            end
+        end
+    end
+    if menu.SetMaxHeight then
+        local cap = limit * rh + 4
+        local sh = ScrH and ScrH() or 1080
+        menu:SetMaxHeight(math.min(cap, math.floor(sh * 0.45)))
+    end
+end
+NW.styleDropdownMenu = styleDropdownMenu
 
 local function makeCard(scroll)
     scroll:GetCanvas():DockPadding(12, 6, 4, 10)
@@ -1088,13 +1130,7 @@ local function addCombo(parent, label, cvar, options, valueOffset)
         local activeIdx = idx() + 1
         local menu = DermaMenu()
         popup = menu
-        menu.Paint = function(_, mw, mh)
-            draw.RoundedBox(NW.skin.r, 0, 0, mw, mh, NW.skin.line)
-            draw.RoundedBox(NW.skin.r, 1, 1, mw - 2, mh - 2, NW.skin.panel)
-            return true
-        end
-        if menu.GetVBar then slimScroll(menu) end
-        if menu.SetMaxHeight then menu:SetMaxHeight(math.min(308, math.floor(ScrH() * 0.45))) end
+        styleDropdownMenu(menu, 28, 10)
         for i, optName in ipairs(options) do
             local selected = (i == activeIdx)
             local display = NW.L(optName)
@@ -1267,7 +1303,7 @@ local function makeTabButton(parent, text, icon)
     return btn
 end
 
-surface.CreateFont("nw_wmark_font", { font = "Roboto", size = 16, weight = 600, antialias = true })
+surface.CreateFont("nw_wmark_font", { font = "Roboto", size = 16, weight = 600, antialias = true, extended = true })
 
 local function iconUser(x, y, col)
     draw.RoundedBox(3, x + 4, y, 6, 6, col)
