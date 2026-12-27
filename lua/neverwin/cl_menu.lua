@@ -82,41 +82,63 @@ do
     local previewGradD    = Material("vgui/gradient-d")
     local previewGlowMat  = Material("sprites/light_glow02_add")
 
+    local pedV0, pedV1, pedV2
+    local pedP0, pedP1
+    local pedTickA, pedTickB
+    local pedCol = Color(0, 0, 0, 0)
+    local camPosVec, lookAtVec
+    local fallbackHeadVec, headDotVec
+    local skelGlowCol1, skelGlowCol2 = Color(0, 0, 0, 42), Color(0, 0, 0, 85)
+    local avFallbackCol = Color(35, 42, 56)
+
     local function drawCircleRing3D(cx, cy, cz, r, col)
         render.SetColorMaterial()
-        local p0 = Vector(cx + PED_COS[0] * r, cy + PED_SIN[0] * r, cz)
+        if not pedP0 then pedP0, pedP1 = Vector(), Vector() end
+        pedP0.x, pedP0.y, pedP0.z = cx + PED_COS[0] * r, cy + PED_SIN[0] * r, cz
         for i = 1, PED_SEGS do
-            local p1 = Vector(cx + PED_COS[i] * r, cy + PED_SIN[i] * r, cz)
-            render.DrawLine(p0, p1, col, true)
-            p0 = p1
+            pedP1.x, pedP1.y, pedP1.z = cx + PED_COS[i] * r, cy + PED_SIN[i] * r, cz
+            render.DrawLine(pedP0, pedP1, col, true)
+            pedP0.x, pedP0.y, pedP0.z = pedP1.x, pedP1.y, pedP1.z
         end
     end
 
     local function drawPedestal3D(ac, yawDeg)
         render.SetColorMaterial()
+        if not pedV0 then pedV0, pedV1, pedV2 = Vector(), Vector(), Vector() end
+        if not pedTickA then pedTickA, pedTickB = Vector(), Vector() end
         if mesh and mesh.Begin and mesh.Position and mesh.Color and mesh.AdvanceVertex and mesh.End then
+            pedV0.x, pedV0.y, pedV0.z = 0, 0, 0.08
+            pedV1.z = 0.08
+            pedV2.z = 0.08
             mesh.Begin(MATERIAL_TRIANGLES, PED_SEGS)
             for i = 0, PED_SEGS - 1 do
-                mesh.Position(Vector(0, 0, 0.08))
+                mesh.Position(pedV0)
                 mesh.Color(4, 6, 10, 190)
                 mesh.AdvanceVertex()
-                mesh.Position(Vector(PED_COS[i + 1] * 24, PED_SIN[i + 1] * 24, 0.08))
+                pedV1.x, pedV1.y = PED_COS[i + 1] * 24, PED_SIN[i + 1] * 24
+                mesh.Position(pedV1)
                 mesh.Color(4, 6, 10, 0)
                 mesh.AdvanceVertex()
-                mesh.Position(Vector(PED_COS[i] * 24, PED_SIN[i] * 24, 0.08))
+                pedV2.x, pedV2.y = PED_COS[i] * 24, PED_SIN[i] * 24
+                mesh.Position(pedV2)
                 mesh.Color(4, 6, 10, 0)
                 mesh.AdvanceVertex()
             end
             mesh.End()
         end
-        drawCircleRing3D(0, 0, 0.12, 20.5, Color(ac.r, ac.g, ac.b, 115))
-        drawCircleRing3D(0, 0, 0.14, 29.0, Color(ac.r, ac.g, ac.b, 42))
+        pedCol.r, pedCol.g, pedCol.b, pedCol.a = ac.r, ac.g, ac.b, 115
+        drawCircleRing3D(0, 0, 0.12, 20.5, pedCol)
+        pedCol.a = 42
+        drawCircleRing3D(0, 0, 0.14, 29.0, pedCol)
         local baseRad = math.rad(yawDeg or 0)
-        local tickCol = Color(ac.r, ac.g, ac.b, 145)
+        pedCol.a = 145
+        pedTickA.z, pedTickB.z = 0.14, 0.14
         for k = 0, 3 do
             local a = baseRad + k * (math.pi * 0.5)
             local ca, sa = math.cos(a), math.sin(a)
-            render.DrawLine(Vector(ca * 21.5, sa * 21.5, 0.14), Vector(ca * 28.0, sa * 28.0, 0.14), tickCol, true)
+            pedTickA.x, pedTickA.y = ca * 21.5, sa * 21.5
+            pedTickB.x, pedTickB.y = ca * 28.0, sa * 28.0
+            render.DrawLine(pedTickA, pedTickB, pedCol, true)
         end
     end
 
@@ -181,19 +203,25 @@ do
             local mw, mh = NW.MainFrame:GetSize()
             local pw = pf:GetWide()
             local ph = math.Clamp(mh, 440, ScrH() - 20)
-            if math.abs(pf:GetTall() - ph) > 1 then pf:SetTall(ph) end
+            if pf._dockH ~= ph and math.abs(pf:GetTall() - ph) > 1 then
+                pf._dockH = ph
+                pf:SetTall(ph)
+            end
+            local tx, ty
             if pf.customPos then
-                local cx = math.Clamp(pf.customPos[1], 0, math.max(0, ScrW() - pw))
-                local cy = math.Clamp(pf.customPos[2], 0, math.max(0, ScrH() - ph))
-                pf:SetPos(cx, cy)
-                return
+                tx = math.Clamp(pf.customPos[1], 0, math.max(0, ScrW() - pw))
+                ty = math.Clamp(pf.customPos[2], 0, math.max(0, ScrH() - ph))
+            else
+                tx = mx + mw + 10
+                if tx + pw > ScrW() - 4 then
+                    tx = math.max(4, mx - pw - 10)
+                end
+                ty = math.Clamp(my, 4, math.max(4, ScrH() - ph - 4))
             end
-            local tx = mx + mw + 10
-            if tx + pw > ScrW() - 4 then
-                tx = math.max(4, mx - pw - 10)
+            if pf._dockX ~= tx or pf._dockY ~= ty then
+                pf._dockX, pf._dockY = tx, ty
+                pf:SetPos(tx, ty)
             end
-            local ty = math.Clamp(my, 4, math.max(4, ScrH() - ph - 4))
-            pf:SetPos(tx, ty)
         end
         pf.SyncDock = syncDockPos
 
@@ -570,8 +598,11 @@ do
             ent:SetAngles(Angle(0, self.yaw, 0))
             ent:SetCycle((CurTime() * 0.35) % 1)
             syncWeaponProp(ent)
-            self:SetCamPos(Vector(self.camDist, 0, self.camZ))
-            self:SetLookAt(Vector(0, 0, self.camZ))
+            if not camPosVec then camPosVec, lookAtVec = Vector(), Vector() end
+            camPosVec.x, camPosVec.y, camPosVec.z = self.camDist, 0, self.camZ
+            lookAtVec.x, lookAtVec.y, lookAtVec.z = 0, 0, self.camZ
+            self:SetCamPos(camPosVec)
+            self:SetLookAt(lookAtVec)
         end
 
         local function getPreviewPalette()
@@ -722,9 +753,9 @@ do
                 render.SetColorModulation(1, 1, 1)
             end
 
-            if cvarOn("cl_nw_esp_glow") and NW.chamsOverlayMaterial then
+            if cvarOn("cl_nw_glow") and NW.chamsOverlayMaterial then
                 local gm = NW.chamsOverlayMaterial()
-                local pulse = cvarOn("cl_nw_esp_glow_pulse") and (0.55 + 0.45 * math.sin(now * 4)) or 0.72
+                local pulse = cvarOn("cl_nw_glow_pulse") and (0.55 + 0.45 * math.sin(now * 4)) or 0.72
                 render.MaterialOverride(gm)
                 render.SetBlend(0.32 * pulse)
                 render.SetColorModulation(col.r / 255, col.g / 255, col.b / 255)
@@ -754,8 +785,16 @@ do
                 end
             end
 
-            local headBone = ent:LookupBone("ValveBiped.Bip01_Head1")
-            local headPos = Vector(0, 0, isCrouch and 40 or 64)
+            local headBone = ent._nwHeadBone
+            local curMdl = ent:GetModel()
+            if ent._nwHeadMdl ~= curMdl then
+                headBone = ent:LookupBone("ValveBiped.Bip01_Head1")
+                ent._nwHeadBone = headBone
+                ent._nwHeadMdl = curMdl
+            end
+            if not fallbackHeadVec then fallbackHeadVec = Vector() end
+            fallbackHeadVec.x, fallbackHeadVec.y, fallbackHeadVec.z = 0, 0, isCrouch and 40 or 64
+            local headPos = fallbackHeadVec
             if headBone then
                 local m = ent:GetBoneMatrix(headBone)
                 if m and m:GetTranslation() ~= vector_origin then
@@ -845,8 +884,19 @@ do
             if skelActive and NW.skeleton_map and NW.draw_thick_line then
                 local sGlow  = cvarOn("cl_nw_esp_skel_glow")
                 local sThick = math.Clamp(cvarInt("cl_nw_esp_skel_thick", 1), 1, 4)
-                for _, bones in ipairs(NW.skeleton_map) do
-                    local b1, b2 = ent:LookupBone(bones[1]), ent:LookupBone(bones[2])
+                skelGlowCol1.r, skelGlowCol1.g, skelGlowCol1.b = col.r, col.g, col.b
+                skelGlowCol2.r, skelGlowCol2.g, skelGlowCol2.b = col.r, col.g, col.b
+                local skelMdl = ent:GetModel()
+                if ent._nwSkelMdl ~= skelMdl or not ent._nwSkelIds then
+                    local ids = {}
+                    for i, bones in ipairs(NW.skeleton_map) do
+                        ids[i] = { ent:LookupBone(bones[1]), ent:LookupBone(bones[2]) }
+                    end
+                    ent._nwSkelIds = ids
+                    ent._nwSkelMdl = skelMdl
+                end
+                for _, pair in ipairs(ent._nwSkelIds) do
+                    local b1, b2 = pair[1], pair[2]
                     if b1 and b2 then
                         local m1 = ent.GetBoneMatrix and ent:GetBoneMatrix(b1)
                         local m2 = ent.GetBoneMatrix and ent:GetBoneMatrix(b2)
@@ -857,8 +907,8 @@ do
                             local x2, y2 = projectPreviewPos(p2, camPos, camAng, fov, w, h)
                             if x1 and x2 then
                                 if sGlow then
-                                    NW.draw_thick_line(x1, y1, x2, y2, sThick + 5, Color(col.r, col.g, col.b, 42))
-                                    NW.draw_thick_line(x1, y1, x2, y2, sThick + 2, Color(col.r, col.g, col.b, 85))
+                                    NW.draw_thick_line(x1, y1, x2, y2, sThick + 5, skelGlowCol1)
+                                    NW.draw_thick_line(x1, y1, x2, y2, sThick + 2, skelGlowCol2)
                                 end
                                 NW.draw_thick_line(x1, y1, x2, y2, sThick, col)
                             end
@@ -868,7 +918,9 @@ do
             end
 
             local headDotActive = cvarOn("cl_nw_esp_headdot")
-            local hx, hy = projectPreviewPos(headPos + Vector(0, 0, 2), camPos, camAng, fov, w, h)
+            if not headDotVec then headDotVec = Vector() end
+            headDotVec.x, headDotVec.y, headDotVec.z = headPos.x, headPos.y, headPos.z + 2
+            local hx, hy = projectPreviewPos(headDotVec, camPos, camAng, fov, w, h)
             local hrad = math.Clamp(math.floor(bh * 0.085), 4, 14)
             if headDotActive and hx and hy then
                 local hstyle = cvarInt("cl_nw_esp_headstyle", 1)
@@ -925,7 +977,7 @@ do
             local barIdx    = 0
 
             local targetHp = cvarOn("cl_nw_esp_baranim") and (0.62 + 0.32 * (0.5 + 0.5 * math.sin(now * 1.6))) or 0.84
-            self.hpAnim = Lerp(FrameTime() * 10, self.hpAnim or targetHp, targetHp)
+            self.hpAnim = Lerp(math.min(FrameTime() * 10, 1), self.hpAnim or targetHp, targetHp)
             local hpVal = math.Round(self.hpAnim * 100)
 
             local hpActive    = cvarOn("cl_nw_esp_health")
@@ -1013,7 +1065,7 @@ do
                 topCursorY = topCursorY - lhMain - 4
             end
 
-            local avActive = cvarOn("cl_nw_esp_avatar")
+            local avActive = cvarOn("cl_nw_esp_avatar") and not NW.hideAvatars
             local asz = math.Clamp(math.floor(bh * 0.28), 12, math.Clamp(cvarInt("cl_nw_esp_avatar_size", 22), 12, 48))
             local ax = math.floor(bx + bw * 0.5 - asz * 0.5)
             local ay = math.floor(topCursorY - asz - 2)
@@ -1032,17 +1084,24 @@ do
                             av:SetPlayer(lp, 64)
                             self.avPanel = av
                             self.avPly = lp
+                            self._avX, self._avY, self._avSz = nil, nil, nil
                         end
                     end
                     if IsValid(self.avPanel) then
-                        self.avPanel:SetPos(ax, ay)
-                        self.avPanel:SetSize(asz, asz)
+                        if self._avX ~= ax or self._avY ~= ay then
+                            self._avX, self._avY = ax, ay
+                            self.avPanel:SetPos(ax, ay)
+                        end
+                        if self._avSz ~= asz then
+                            self._avSz = asz
+                            self.avPanel:SetSize(asz, asz)
+                        end
                         self.avPanel:PaintManual()
                     else
-                        draw.RoundedBox(2, ax, ay, asz, asz, Color(35, 42, 56))
+                        draw.RoundedBox(2, ax, ay, asz, asz, avFallbackCol)
                     end
                 else
-                    draw.RoundedBox(2, ax, ay, asz, asz, Color(35, 42, 56))
+                    draw.RoundedBox(2, ax, ay, asz, asz, avFallbackCol)
                 end
                 addZone("avatar", "Avatar", "cl_nw_esp_avatar", ax - 3, ay - 3, asz + 6, asz + 6, true)
             elseif pf.editMode then
@@ -1265,6 +1324,11 @@ local function buildConfigLibrary(pg)
     local load = configAction(actions, "Load", false, function()
         if selected and not loadConfig(selected) then refresh(selected) end
     end)
+    if NW.indexMenuControl then
+        NW.indexMenuControl(pg, load, "Load")
+        NW.indexMenuControl(pg, update, "Update config")
+        NW.indexMenuControl(pg, remove, "Delete config")
+    end
     refresh = function(preferred)
         local profiles = listConfigs()
         selected = profiles[1]
@@ -1325,6 +1389,16 @@ local function buildSoundPicker(parent)
     end, "cl_nw_hitsound_type")
 end
 
+local function setIntCvar(name, val)
+    val = math.Round(val)
+    local cv = GetConVar and GetConVar(name) or nil
+    if cv and cv.SetInt then
+        cv:SetInt(val)
+    else
+        RunConsoleCommand(name, tostring(val))
+    end
+end
+
 local function OpenNeverwinMenu()
     if IsValid(NW.MainFrame) then
         if IsValid(NW.EspPreviewFrame) then NW.EspPreviewFrame:Remove() NW.EspPreviewFrame = nil end
@@ -1333,6 +1407,7 @@ local function OpenNeverwinMenu()
         return
     end
     if NW.isPanic and NW.isPanic() then return end
+    if applyTheme then applyTheme() end
     refreshHitSounds()
 
     local initW = math.Clamp(cvarInt("cl_nw_ui_w", 980), 680, math.max(680, ScrW() - 20))
@@ -1365,7 +1440,7 @@ local function OpenNeverwinMenu()
         end
     end
     NW.MainFrame.Paint = function(self, w, h)
-        applyTheme()
+        if cvarOn("cl_nw_ui_rainbow") and applyTheme then applyTheme() end
         local sbw = (w < 780) and 158 or 188
 
         draw.RoundedBox(NW.skin.wr, 0, 0, w, h, NW.skin.line)
@@ -1396,8 +1471,8 @@ local function OpenNeverwinMenu()
         pnl.OnMouseReleased = function(self)
             if self.grab and IsValid(NW.MainFrame) then
                 local fx, fy = NW.MainFrame:GetPos()
-                RunConsoleCommand("cl_nw_ui_x", tostring(math.Round(fx)))
-                RunConsoleCommand("cl_nw_ui_y", tostring(math.Round(fy)))
+                setIntCvar("cl_nw_ui_x", fx)
+                setIntCvar("cl_nw_ui_y", fy)
             end
             self.grab = nil
             self:MouseCapture(false)
@@ -1433,7 +1508,7 @@ local function OpenNeverwinMenu()
         end
         if cvarOn("cl_nw_menu_hat") then NW.drawHolidayHat(15, 7, 27) end
         draw.SimpleText("NEVERWIN", "nw_ui_tab", 52, 26, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        local verTxt = tostring(NW_VERSION or "2.6")
+        local verTxt = tostring(NW_VERSION or "2.7")
         surface.SetFont("nw_ui_cat")
         local vw = surface.GetTextSize(verTxt) + 10
         draw.RoundedBox(4, 52, 37, vw, 15, Color(ac.r, ac.g, ac.b, 36))
@@ -1468,7 +1543,7 @@ local function OpenNeverwinMenu()
         draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.line)
         draw.RoundedBox(6, 11, cy + 1, w - 22, 44, NW.skin.row)
         _G.draw.SimpleText(utf8Head(nick, 13), "nw_ui_small", 56, cy + 15, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.6"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.7"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.RoundedBox(4, 42, cy + 31, 8, 8, NW.skin.row)
         draw.RoundedBox(3, 43, cy + 32, 6, 6, NW.skin.on)
     end
@@ -1557,7 +1632,7 @@ local function OpenNeverwinMenu()
     master.anim = cvarOn("cl_weapon_master_active") and 1 or 0
     function master:Paint(w, h)
         local on = cvarOn("cl_weapon_master_active")
-        self.anim = Lerp(FrameTime() * 12, self.anim, on and 1 or 0)
+        self.anim = Lerp(math.min(FrameTime() * 12, 1), self.anim, on and 1 or 0)
         local col = LerpColor(self.anim, NW.skin.off, NW.skin.on)
         local rad = math.max(NW.skin.r + 1, 6)
         draw.RoundedBox(rad, 0, 0, w, h, Color(col.r, col.g, col.b, self:IsHovered() and 62 or 34))
@@ -1675,10 +1750,10 @@ local function OpenNeverwinMenu()
         if self.resizing then
             local fw, fh = self:GetSize()
             local fx, fy = self:GetPos()
-            RunConsoleCommand("cl_nw_ui_w", tostring(math.Round(fw)))
-            RunConsoleCommand("cl_nw_ui_h", tostring(math.Round(fh)))
-            RunConsoleCommand("cl_nw_ui_x", tostring(math.Round(fx)))
-            RunConsoleCommand("cl_nw_ui_y", tostring(math.Round(fy)))
+            setIntCvar("cl_nw_ui_w", fw)
+            setIntCvar("cl_nw_ui_h", fh)
+            setIntCvar("cl_nw_ui_x", fx)
+            setIntCvar("cl_nw_ui_y", fy)
             self.resizing = nil
             self:MouseCapture(false)
         end
@@ -1688,7 +1763,11 @@ local function OpenNeverwinMenu()
         updatePreviewVisibility()
         local lx, ly = self:LocalCursorPos()
         local _, cur = getResizeMode(self, lx, ly)
-        self:SetCursor(self.resizing and cur or (cur or "arrow"))
+        local wantCur = self.resizing and cur or (cur or "arrow")
+        if self._lastCur ~= wantCur then
+            self._lastCur = wantCur
+            self:SetCursor(wantCur)
+        end
 
         if self.resizing then
             local R = self.resizing
@@ -1791,7 +1870,7 @@ local function OpenNeverwinMenu()
             b:SetSize(b.btnW, 28)
             b.anim = 0
             function b:Paint(w, h)
-                self.anim = Lerp(FrameTime() * 15, self.anim, self.active and 1 or 0)
+                self.anim = Lerp(math.min(FrameTime() * 15, 1), self.anim, self.active and 1 or 0)
                 local rad = math.max(NW.skin.r, 5)
                 local ac = NW.skin.accent
                 if self.anim > 0.02 then
@@ -2045,9 +2124,10 @@ local function OpenNeverwinMenu()
     addButton(s[7], "Preview DOUBLE KILL", function() streakTracker.Test(2) end)
     addButton(s[7], "Preview RAMPAGE", function() streakTracker.Test(5) end)
     addHeader(s[7], "Kill effect")
-    addCombo(s[7], "Kill effect", "cl_nw_killfx", { "Off", "Dissolve", "Ignite", "Freeze", "Zero-G", "Ice burst", "Sky lightning" })
+    addCombo(s[7], "Kill effect", "cl_nw_killfx", { "Off", "Phantom lotus", "Solar flare", "Prism burst", "Crimson eclipse", "Frost supernova", "Astral thunder", "Void vortex", "Orbital beam", "Soul ascension", "Plasma nova", "Cyber shatter" })
+    addButton(s[7], "Preview kill effect", function() if NW.previewKillFx3D then NW.previewKillFx3D() end end)
 
-    s = NewPage("ESP", "icon16/user_red.png", { "Targets", "Box", "Bars", "Info", "Extra", "Lines", "Chams", "Style", "Tracers", "Glow", "Sound" })
+    s = NewPage("ESP", "icon16/user_red.png", { "Targets", "Box", "Bars", "Info", "Extra", "Lines", "Chams", "Style", "Tracers", "Glow", "Sound", "Entities" })
     addToggle(s[1], "Players", "cl_nw_esp_players")
     addToggle(s[1], "NPCs", "cl_nw_esp_npcs")
     addSlider(s[1], "Last known ESP (seconds)", "cl_nw_esp_history", 0, 60)
@@ -2118,6 +2198,7 @@ local function OpenNeverwinMenu()
     addToggle(s[5], "Always preview", "cl_nw_grenade_traj_always")
     addToggle(s[5], "Track grenades", "cl_nw_grenade_traj_world")
     addToggle(s[5], "Show 3D blast radius ring", "cl_nw_grenade_traj_radius")
+    addToggle(s[5], "Grenade countdown timer", "cl_nw_grenade_timer")
     addToggle(s[5], "Proximity warning arrows", "cl_nw_grenade_prox")
     addToggle(s[5], "Show wall / floor bounce markers", "cl_nw_grenade_traj_bounces")
     addSlider(s[5], "Trajectory line width", "cl_nw_grenade_traj_width", 1, 8)
@@ -2152,6 +2233,10 @@ local function OpenNeverwinMenu()
     addToggle(s[6], "Target endpoint dot", "cl_nw_snap_dot")
     addHeader(s[6], "Off-screen arrows")
     addToggle(s[6], "Off-screen arrows", "cl_esp_offscreen")
+    addCombo(s[6], "OOF arrow style", "cl_nw_oof_style", { "Classic triangle", "Neverwin curved glow" })
+    addToggle(s[6], "Arrow glow", "cl_nw_oof_glow")
+    addToggle(s[6], "Arrow pulse", "cl_nw_oof_pulse")
+    addToggle(s[6], "Arrow distance", "cl_nw_oof_dist")
     addSlider(s[6], "Arrow radius", "cl_nw_esp_arrow_r", 80, 400)
     addSlider(s[6], "Arrow size", "cl_nw_esp_arrow_size", 6, 24)
 
@@ -2170,6 +2255,7 @@ local function OpenNeverwinMenu()
     addSlider(s[7], "Nearest effect targets (0 = all)", "cl_nw_effect_limit", 0, 64)
     addHeader(s[7], "Hands")
     addToggle(s[7], "Hands chams", "cl_nw_hands_chams")
+    addToggle(s[7], "Hands overlay glow", "cl_nw_hands_overlay")
     addCombo(s[7], "Hands material", "cl_nw_hands_mat", { "Flat", "Lit", "Wireframe", "Shiny", "Shield", "Portal", "Sphere", "Glow Rim" })
     addSlider(s[7], "Hands opacity (%)", "cl_nw_hands_alpha", 5, 100)
     addToggle(s[7], "Hands rainbow", "cl_nw_hands_rainbow")
@@ -2267,6 +2353,26 @@ local function OpenNeverwinMenu()
     addHeader(s[11], "Ring color")
     addColorPicker(s[11], "cl_nw_sndesp_r", "cl_nw_sndesp_g", "cl_nw_sndesp_b")
 
+    addHeader(s[12], "Entities")
+    addToggle(s[12], "Entity ESP", "cl_nw_entesp")
+    addToggle(s[12], "Printers & DarkRP", "cl_nw_entesp_printers")
+    addToggle(s[12], "Items & ammo", "cl_nw_entesp_items")
+    addToggle(s[12], "Vehicles", "cl_nw_entesp_vehicles")
+    addToggle(s[12], "Custom classes", "cl_nw_entesp_custom")
+    addToggle(s[12], "Entity 2D box", "cl_nw_entesp_box")
+    addToggle(s[12], "Entity distance", "cl_nw_entesp_dist_txt")
+    addSlider(s[12], "Entity max distance", "cl_nw_entesp_range", 200, 15000)
+    addHeader(s[12], "Entity color")
+    addColorPicker(s[12], "cl_nw_entesp_r", "cl_nw_entesp_g", "cl_nw_entesp_b")
+    addHeader(s[12], "Custom entity classes")
+    if NW.buildEntityEspPanel then
+        NW.buildEntityEspPanel(s[12])
+        local card = s[12].cardSet and s[12].cardSet.current
+        if NW.indexMenuControl and IsValid(card) then
+            NW.indexMenuControl(s[12], card, "Custom entity classes", nil, "Scan map Add Class name")
+        end
+    end
+
     s = NewPage("World", "icon16/world.png", { "Night", "Color", "Bloom", "Skybox", "Fog", "Lighting", "Crosshair", "Weather", "Removals" })
     addHeader(s[1], "Night mode")
     addToggle(s[1], "Night mode", "cl_nw_world_night")
@@ -2302,7 +2408,7 @@ local function OpenNeverwinMenu()
 
     addHeader(s[4], "Custom skybox")
     addToggle(s[4], "Custom skybox", "cl_nw_world_sky")
-    addCombo(s[4], "Skybox preset", "cl_nw_world_sky_style", { "Pink Sunset", "Purple Nebula", "Midnight Clouds", "Aurora Night", "Crimson Dusk", "HL2 Clear Sky", "HL2 Overcast", "HL2 Borealis" })
+    addCombo(s[4], "Skybox preset", "cl_nw_world_sky_style", { "Pink Sunset", "Purple Nebula", "Midnight Clouds", "Aurora Night", "Crimson Dusk", "Sakura Twilight", "Solaris Nebula", "Neon Tokyo Night", "Cyber Synthwave", "Blood Moon", "Emerald Cosmos", "Golden Horizon", "Arctic Eclipse" })
     addSlider(s[4], "Sky brightness (%)", "cl_nw_world_sky_bright", 20, 200)
     addSlider(s[4], "Sky rotation speed", "cl_nw_world_sky_rot", 0, 40)
     addToggle(s[4], "Sky tint", "cl_nw_world_sky_tint")
@@ -2373,7 +2479,7 @@ local function OpenNeverwinMenu()
     addHeader(s[1], "BunnyHop & strafing")
     addToggle(s[1], "BunnyHop", "cl_bhop")
     addToggle(s[1], "Autostrafe", "cl_autostrafe")
-    addCombo(s[1], "Autostrafe mode", "cl_autostrafe_mode", { "Legit", "Rage", "Directional" })
+    addCombo(s[1], "Autostrafe mode", "cl_autostrafe_mode", { "Legit", "Aggressive", "Directional" })
     addToggle(s[1], "Auto-shift while bhopping", "cl_bhop_autosprint")
     addHeader(s[1], "Rage bhop")
     addToggle(s[1], "Rage bhop", "cl_nw_rage_bhop")
@@ -2390,7 +2496,9 @@ local function OpenNeverwinMenu()
     addSlider(s[2], "FOV", "cl_nw_fov_value", 60, 140)
     addHeader(s[2], "Third person")
     addToggle(s[2], "Third person", "cl_nw_thirdperson")
+    addToggle(s[2], "Smooth third person", "cl_nw_tp_smooth")
     addSlider(s[2], "Camera distance", "cl_nw_tp_dist", 40, 300)
+    addSlider(s[2], "Shoulder offset", "cl_nw_tp_right", -40, 40)
     addToggle(s[2], "Fade when scoped", "cl_nw_tp_scope_blend")
     addSlider(s[2], "Scoped model opacity (%)", "cl_nw_tp_scope_alpha", 0, 90)
     addHeader(s[2], "Camera Strafe Tilt")
@@ -2413,6 +2521,7 @@ local function OpenNeverwinMenu()
     addHeader(s[3], "Viewmodel FOV")
     addToggle(s[3], "Viewmodel FOV", "cl_nw_vmfov")
     addSlider(s[3], "Viewmodel FOV value", "cl_nw_vmfov_value", 40, 130)
+    addToggle(s[3], "Remove viewmodel bob & sway", "cl_nw_vm_nobob")
     addHeader(s[3], "Viewmodel position & Roll")
     addToggle(s[3], "Viewmodel offset", "cl_nw_vmpos")
     addSlider(s[3], "X", "cl_nw_vm_x", -30, 30, 1)
@@ -2588,10 +2697,10 @@ local function OpenNeverwinMenu()
     addSlider(s[2], "Menu width", "cl_nw_ui_w", 680, 1600)
     addSlider(s[2], "Menu height", "cl_nw_ui_h", 440, 1050)
     addButton(s[2], "Reset window size & position", function()
-        RunConsoleCommand("cl_nw_ui_w", "980")
-        RunConsoleCommand("cl_nw_ui_h", "620")
-        RunConsoleCommand("cl_nw_ui_x", "-1")
-        RunConsoleCommand("cl_nw_ui_y", "-1")
+        setIntCvar("cl_nw_ui_w", 980)
+        setIntCvar("cl_nw_ui_h", 620)
+        setIntCvar("cl_nw_ui_x", -1)
+        setIntCvar("cl_nw_ui_y", -1)
         if IsValid(NW.MainFrame) then
             NW.MainFrame:SetSize(math.min(980, ScrW() - 20), math.min(620, ScrH() - 20))
             NW.MainFrame:Center()
@@ -2652,11 +2761,18 @@ local function OpenNeverwinMenu()
     addHeader(s[5], "Update log")
     addToggle(s[5], "Show update log on server join", "cl_nw_changelog")
     addButton(s[5], "Show update log now", function() if NW.openChangelog then NW.openChangelog() end end)
+    addHeader(s[5], "Startup animation")
+    addToggle(s[5], "Show startup animation on join", "cl_nw_startup_anim")
+    addButton(s[5], "Preview startup animation", function() if NW.triggerStartupAnim then NW.triggerStartupAnim(true) end end)
 
     local pg
 
     local function reopen()
-        timer.Simple(0, function() OpenNeverwinMenu() OpenNeverwinMenu() end)
+        timer.Simple(0, function()
+            if NW.isPanic and NW.isPanic() then return end
+            if IsValid(NW.MainFrame) then OpenNeverwinMenu() end
+            OpenNeverwinMenu()
+        end)
     end
 
     pg = NewPage("Config", "icon16/disk.png")
@@ -2805,7 +2921,7 @@ end)
                 local raw = ctrl.min + (ctrl.max - ctrl.min) * f
                 local mul = 10 ^ (ctrl.dec or 0)
                 local val = math.floor(raw * mul + 0.5) / mul
-                if ctrl.handle then ctrl.handle:set(val) end
+                if ctrl.handle and val ~= ctrl.value then ctrl.handle:set(val) end
             end
             row.OnMousePressed = function(self, code)
                 if code ~= MOUSE_LEFT then return end
@@ -2879,7 +2995,7 @@ end)
                 local cur = ctrl.value or Color(255, 255, 255)
                 local nc = Color(cur.r, cur.g, cur.b, cur.a or 255)
                 nc[channels[activeCh]] = math.floor(f * 255 + 0.5)
-                if ctrl.handle then ctrl.handle:set(nc) end
+                if ctrl.handle and (nc.r ~= cur.r or nc.g ~= cur.g or nc.b ~= cur.b) then ctrl.handle:set(nc) end
             end
             row.OnMousePressed = function(self, code)
                 if code ~= MOUSE_LEFT then return end

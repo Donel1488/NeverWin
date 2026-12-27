@@ -1,12 +1,12 @@
-# NeverWin 2.6
+# NeverWin 2.7
 
-Дата релиза: **5 декабря 2026**  
+Дата релиза: **27 декабря 2026**  
 Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3736322373  
 Лицензия: **GNU GPL-3.0** ([LICENSE](LICENSE))
 
-Открытый исходный код аддона **NeverWin 2.6 — World & Polish** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
+Открытый исходный код аддона **NeverWin 2.7 — Visuals, Effects & Optimization** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
 
-> **English overview:** Open-source release of **NeverWin 2.6 (World & Polish)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Builds on the studio sidebar UI with Backtrack & Backtrack Chams, reworked Damage Direction Arrows & Flash on Hit, seamless 6-face HD Cubemap Skybox & true World/Prop Modulation (Night mode + Asus Props), On-screen Event Log, studio-style interactive 3D ESP Preview, universal SWEP Scope Overlay suppression, 8 new ESP fonts, capped scrollable dropdowns, removed standalone Binds tab (inline keybinds directly on every control), reliable hit feedback fixes, and ultra-compact `NW2:` config share codes (backward-compatible with `NW1:`).
+> **English overview:** Open-source release of **NeverWin 2.7 (Visuals, Effects & Optimization)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Adds Neverwin curved glow Off-screen Arrows with distance readout, expanded ESP Flags (`ZOOM`, `BT`, `AA`), 3D Grenade Countdown Timer & dual-ring blast radius, event-driven Entity / Prop ESP with live map scanner, Hands Overlay Fresnel glow, viewmodel bob/sway removal, smooth Third-person transition & Camera Shoulder Offset, 11 modern 3D Kill Effects (+ Preview button), 13 seamless HD Cubemap Skyboxes, Top Pill server-join startup animation, Sandbox NPC/prop/entity spawn fix under Anti-Aim & Spinbot, plus a full bugfix & performance optimization pass.
 
 ---
 
@@ -20,9 +20,20 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 
 ---
 
-## Основные возможности версии 2.6
+## Основные возможности версии 2.7
 
-- **Новое и переработанное в 2.6 (`World & Polish`):**
+- **Новое и переработанное в 2.7 (`Visuals, Effects & Optimization`):**
+  - **Стрелки вне экрана OOF** (`ESP → Lines`): изогнутый неоновый стиль Neverwin, пульсация от дистанции, мягкий ореол и вывод расстояния в метрах.
+  - **Новые флаги ESP** (`ESP → Info`): теги `ZOOM`, активный `BT` (Backtrack) и высокий pitch `AA` (Anti-Aim).
+  - **3D-таймер гранат и радиус взрыва** (`ESP → Extra`): круговой индикатор обратного отсчёта с секундами над летящей гранатой и двойное пульсирующее 3D-кольцо зоны поражения.
+  - **Entity / Prop ESP** (`ESP → Entities`): событийный трекер для принтеров/денег (DarkRP), предметов/патронов/аптечек, транспорта и пользовательских классов со сканером энтити карты и сохранением списка.
+  - **Руки и камера** (`ESP → Chams`, `Misc → Camera / Viewmodel`): `Hands Overlay` (Fresnel-свечение поверх рук), снятие раскачки рук (`Remove viewmodel bob & sway`), плавный переход в 3-е лицо и смещение камеры к плечу.
+  - **11 современных 3D-эффектов убийств** (`Weapon → Killstreak`): заменены все 6 старых эффектов и добавлены 5 новых (+ кнопка предпросмотра и 4-битная сетевая синхронизация).
+  - **13 бесшовных HD-скайбоксов** (`World → Skybox`): заменены все 3 старых HL2-неба и добавлены 5 новых кубмап-пресетов (`Sakura Twilight`, `Solaris Nebula`, `Neon Tokyo Night`, `Cyber Synthwave`, `Blood Moon`, `Emerald Cosmos`, `Golden Horizon`, `Arctic Eclipse`).
+  - **Стартовая анимация `Top Pill`** (`Settings → Update log`): плавная анимация при входе на сервер с переключателем и кнопкой предпросмотра.
+  - **Фикс спавна NPC/пропов/энтити при AA и Spinbot**: при открытом `Q`/`C`-меню, консоли или стороннем UI (+ `0.35 с` после закрытия) подмена углов автоматически ставится на паузу, чтобы объекты спавнились туда, куда смотрит реальная камера.
+  - **Аудит и оптимизация**: исправлены баги и снижены лишние аллокации/нагрузка по всем модулям (бой, визуалы, модуляция мира, UI, бинды).
+- **Из версии 2.6 (`World & Polish`):**
   - **Backtrack & Backtrack Chams** (`Rage → Aimbot`, `ESP → Chams`): история позиций `50–200 мс`, серверный засчёт попаданий по прошлым тикам (`nw_sv_backtrack`) и оптимизированный шлейф моделей (`Last tick` / `All ticks gradient` / `Best tick`).
   - **Переработанные Damage Direction Arrows и Flash on Hit**: изогнутая дуга с шевроном, свечением, уроном и отдачей при получении урона; `Neverwin Vignette`, `Healthshot Glow`, импульс прицела и толчок FOV при попадании, а также исправленная надёжность срабатывания `Flash on hit` / `Hitsound` / хитмаркеров.
   - **6-гранный HD Cubemap Skybox** (`World → Skybox`): 5 встроенных HD-скаев (`Pink Sunset`, `Purple Nebula`, `Midnight Clouds`, `Aurora Night`, `Crimson Dusk`), 3 скайбокса HL2, яркость, оттенок, вращение, солнце/луна, звёзды, метеоры и автотуман.
@@ -100,7 +111,7 @@ Watermark настраивается в `Settings → Watermark` (логотип
 Направления задают смещение yaw относительно реального взгляда:
 слева +90°, справа −90°, сзади 180°. Manual AA работает при включённом
 главном переключателе и имеет приоритет над автоматическим yaw, Freestanding и Spinbot.
-При атаке, использовании и прицеливании разворот отключается.
+При атаке, использовании и прицеливании разворот отключается. Также Anti-Aim и Spinbot автоматически ставятся на паузу, пока открыто `SpawnMenu` (`Q`), `ContextMenu` (`C`), консоль или стороннее UI-окно с курсором (плюс окно задержки `0.35 с` после закрытия), чтобы NPC, пропы и энтити в Sandbox всегда спавнились туда, куда направлена реальная камера. При открытом меню самого NeverWin или вводе в чат AA продолжает работать.
 
 Для гранат и распознанного метательного оружия подмена углов отключена всё
 время, пока оружие в руках: бросок может происходить после отпускания атаки
@@ -127,10 +138,10 @@ pitch, silent aim и компенсации отдачи.
 
 - `Rage` — `Aimbot` (включая `Backtrack`), `Targets`, `FOV circle`, `Shooting` (Autofire, Triggerbot, Hit Chance, Min damage + overrides, Auto scope), `Scanner`, `Movement` (Auto Stop, On-land stop, Auto Peek Tether, Slow Walk, Air duck), `Anti-aim` (Freestanding, Ghost, Manual AA, Spinbot).
 - `Weapon` — `General`, `Spread`, `Hitlog`, `Hit sound`, `Hit marker`, `Hurt`, `Killstreak`.
-- `ESP` — `Targets`, `Box`, `Bars`, `Info`, `Extra` (хитбоксы, скелет, траектории гранат, ауры), `Lines`, `Chams` (`Backtrack chams`, `Glow Rim`, `Overlay rim glow`, `Shot chams`, `Soul particles`), `Style`, `Tracers`, `Glow`, `Sound` + студийный **3D ESP Preview**.
-- `World` — `Night` (модуляция мира/пропов и `Asus Props`), `Color`, `Bloom`, `Skybox` (6-гранный HD cubemap и эффекты неба), `Fog`, `Lighting`, `Crosshair` (прицел, `Penetration & target dot`, `Scope overlay`), `Weather`, `Removals` (визуальная отдача, дым, ослепление, физика трупов).
-- `Misc` — `Movement`, `Camera` (`World FOV`, `Third person`, `Aspect ratio`, `Visual recoil`, `Scope options`), `Viewmodel`, `HUD` (`Speedometer / Floating graph`, `Event Log`, `Bind list`, `Combat indicators`, `Jump stats`, `Keystrokes`, `Session & performance`), `Aura`, `Trail`, `Hat`.
-- `Settings` — `Theme`, `Shape` (размеры, компактный режим и глобальные бинды `Open menu` / `Panic`), `Watermark`, `Radar`, `Update log`.
+- `ESP` — `Targets`, `Box`, `Bars`, `Info` (включая `ZOOM / BT / AA`), `Extra` (хитбоксы, скелет, 3D-таймер и радиус гранат, ауры), `Entities` (Entity / Prop ESP и сканер карты), `Lines` (включая OOF-стрелки Neverwin), `Chams` (`Backtrack chams`, `Glow Rim`, `Overlay rim glow`, `Hands overlay`, `Shot chams`, `Soul particles`), `Style`, `Tracers`, `Glow`, `Sound` + студийный **3D ESP Preview**.
+- `World` — `Night` (модуляция мира/пропов и `Asus Props`), `Color`, `Bloom`, `Skybox` (13 бесшовных HD-кубмап и эффекты неба), `Fog`, `Lighting`, `Crosshair` (прицел, `Penetration & target dot`, `Scope overlay`), `Weather`, `Removals` (визуальная отдача, дым, ослепление, физика трупов).
+- `Misc` — `Movement`, `Camera` (`World FOV`, плавный `Third person`, `Shoulder offset`, `Aspect ratio`, `Visual recoil`, `Scope options`), `Viewmodel` (включая `Remove bob & sway`), `HUD` (`Speedometer / Floating graph`, `Event Log`, `Bind list`, `Combat indicators`, `Jump stats`, `Keystrokes`, `Session & performance`), `Aura`, `Trail`, `Hat`.
+- `Settings` — `Theme`, `Shape` (размеры, компактный режим и глобальные бинды `Open menu` / `Panic`), `Watermark`, `Radar`, `Update log` (включая анимацию запуска `Top Pill`).
 
 ---
 

@@ -47,8 +47,19 @@ function NW.observeHitChanceSpread(ply, wep, data)
         distance=data.Distance, hull=data.HullSize or 0}
 end
 
+local CONE_METHODS = {"GetCone", "GetSpread", "GetPrimaryCone"}
+local PRIMARY_SPREAD_KEYS = {"Spread", "Cone"}
+local HC_COUNTS = {32, 64, 128}
+local HC_COL_IDLE = Color(170, 180, 195)
+local HC_COL_READY = Color(72, 199, 142)
+local HC_COL_WAIT = Color(235, 160, 80)
+local HC_COL_BG = Color(0, 0, 0, 220)
+local hcTraceOut = {}
+local hcEndpos = Vector and Vector(0, 0, 0) or nil
+local hcTrace = { start = nil, endpos = nil, filter = nil, mask = nil, output = hcTraceOut }
+
 local function getSpread(ply, wep)
-    for _, name in ipairs({"GetCone", "GetSpread", "GetPrimaryCone"}) do
+    for _, name in ipairs(CONE_METHODS) do
         if type(wep[name]) == "function" then
             local ok, value = pcall(wep[name], wep)
             local x, y = spreadAxes(ok and value)
@@ -80,7 +91,7 @@ local function getSpread(ply, wep)
     end
     local primary = wep.Primary
     if type(primary) == "table" then
-        for _, name in ipairs({"Spread", "Cone"}) do
+        for _, name in ipairs(PRIMARY_SPREAD_KEYS) do
             x, y = spreadAxes(primary[name])
             if x then return x, y, "base spread" end
         end
@@ -108,17 +119,36 @@ function NW.estimateHitChance(ply, wep, target, angle, count)
     count = math.Clamp(math.floor(finite(count) and count or 64), 1, #samples)
     distance = finite(distance) and math.Clamp(distance, 1, 56756) or 56756
     local from = ply:GetShootPos()
+    local fx_f, fy_f, fz_f = from.x, from.y, from.z
     local forward, right, up = angle:Forward(), angle:Right(), angle:Up()
+    local fdx, fdy, fdz = forward.x, forward.y, forward.z
+    local rdx, rdy, rdz = right.x, right.y, right.z
+    local udx, udy, udz = up.x, up.y, up.z
     local hits = 0
     if sx == 0 and sy == 0 then count = 1 end
-    local trace = {start=from, filter=ply, mask=MASK_SHOT}
+    if not hcEndpos then hcEndpos = Vector(0, 0, 0) end
+    hcTrace.start = from
+    hcTrace.endpos = hcEndpos
+    hcTrace.filter = ply
+    hcTrace.mask = MASK_SHOT
     for i = 1, count do
         local sample = samples[i]
-        local direction = (forward + right * (sample[1] * sx) + up * (sample[2] * sy)):GetNormalized()
-        trace.endpos = from + direction * distance
-        if util.TraceLine(trace).Entity == target then hits = hits + 1 end
+        local rx_s, ry_s = sample[1] * sx, sample[2] * sy
+        local dx = fdx + rdx * rx_s + udx * ry_s
+        local dy = fdy + rdy * rx_s + udy * ry_s
+        local dz = fdz + rdz * rx_s + udz * ry_s
+        local inv = distance / math.sqrt(dx * dx + dy * dy + dz * dz)
+        hcEndpos.x = fx_f + dx * inv
+        hcEndpos.y = fy_f + dy * inv
+        hcEndpos.z = fz_f + dz * inv
+        local res = util.TraceLine(hcTrace) or hcTraceOut
+        if res.Entity == target then hits = hits + 1 end
     end
     return hits / count * 100, source
+end
+
+function NW.isHitChanceEnabled()
+    return cvarOn("cl_nw_hitchance")
 end
 
 function NW.activeHitChanceMin()
@@ -130,11 +160,10 @@ end
 
 function NW.hitChanceAllows(ply, wep, target, angle)
     local ovr = cvarOn("cl_nw_hitchance_ovr_on")
-    if not (cvarOn("cl_nw_hitchance") or ovr) then NW.hitChanceState = nil return true end
+    if not (NW.isHitChanceEnabled() or ovr) then NW.hitChanceState = nil return true end
     local required = NW.activeHitChanceMin()
     if required == 0 then NW.hitChanceState = nil return true end
-    local counts = {32, 64, 128}
-    local count = counts[math.Clamp(cvarInt("cl_nw_hitchance_quality", 1), 0, 2) + 1]
+    local count = HC_COUNTS[math.Clamp(cvarInt("cl_nw_hitchance_quality", 1), 0, 2) + 1]
     local value, source = NW.estimateHitChance(ply, wep, target, angle, count)
     local passed = value ~= nil and value >= required
     NW.hitChanceState = {value=value, source=source, required=required, passed=passed, override=ovr, time=RealTime(), weapon=wep}
@@ -144,19 +173,19 @@ end
 surface.CreateFont("nw_hitchance_font", {font="Roboto", size=14, weight=600, antialias=true, extended=true})
 function NW.drawCenterHitChance(ply, drawRow)
     local ovr = cvarOn("cl_nw_hitchance_ovr_on")
-    if not ((cvarOn("cl_nw_hitchance") or ovr) and cvarOn("cl_nw_hitchance_hud")) then return end
+    if not ((NW.isHitChanceEnabled() or ovr) and cvarOn("cl_nw_hitchance_hud")) then return end
     local state = NW.hitChanceState
     if state and (RealTime() - state.time > 0.3 or state.weapon ~= ply:GetActiveWeapon()) then state = nil end
     local prefix = ovr and "HC OVR " or "HC "
     local text = NW.L("HC -- / waiting for target")
-    local col = Color(170, 180, 195)
+    local col = HC_COL_IDLE
     if state then
         if state.value then
             text = string.format("%s~%.0f%% / %d%% | %s", prefix, state.value, state.required, NW.L(state.passed and "READY" or "WAIT"))
-            col = state.passed and Color(72, 199, 142) or Color(235, 160, 80)
+            col = state.passed and HC_COL_READY or HC_COL_WAIT
         else
             text = prefix .. "-- | " .. NW.L(state.source)
         end
     end
-    drawRow(text, "nw_hitchance_font", col, Color(0, 0, 0, 220), 68)
+    drawRow(text, "nw_hitchance_font", col, HC_COL_BG, 68)
 end

@@ -10,7 +10,7 @@ local function migratePreferences(keys, realm, marker)
     if file.Exists(marker, "DATA") then return end
     local raw = file.Read("cfg/" .. realm .. ".vdf", "MOD")
     local saved = raw and util.KeyValuesToTable(raw)
-    if type(saved) ~= "table" then return end
+    if type(saved) == "table" then
     for _, key in ipairs(keys) do
         local old, replacements = key:gsub("^cl_nw_", "cl_" .. previous)
         if replacements == 0 then old = key:gsub("^nw_", previous) end
@@ -18,6 +18,7 @@ local function migratePreferences(keys, realm, marker)
             local c = GetConVar(key)
             if c and c:GetString() == c:GetDefault() then c:SetString(tostring(saved[old])) end
         end
+    end
     end
     file.Write(marker, "1")
 end
@@ -37,7 +38,7 @@ local function moveIfFree(from, to)
     if file.Exists(from, "DATA") and not file.Exists(to, "DATA") then file.Rename(from, to) end
 end
 if file.IsDir(folder, "DATA") then
-    for _, name in ipairs(file.Find(folder .. "/*", "DATA")) do
+    for _, name in ipairs(file.Find(folder .. "/*", "DATA") or {}) do
         moveIfFree(folder .. "/" .. name, "nw_configs/" .. name)
     end
     local files, dirs = file.Find(folder .. "/*", "DATA")

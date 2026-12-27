@@ -12,6 +12,68 @@ local lastKzTick = -1
 local lastRcsShotTime = -10
 local cvAirAccel = nil
 local pitchScale = nil
+local AA_SPAWN_GRACE = 0.35
+local spawnMenuOpen = false
+local contextMenuOpen = false
+local aaSpawnSuspendUntil = 0
+
+hook.Add("OnSpawnMenuOpen", "nw_aa_spawnmenu_open", function()
+    spawnMenuOpen = true
+    local now = CurTime and CurTime() or 0
+    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
+end)
+hook.Add("OnSpawnMenuClose", "nw_aa_spawnmenu_close", function()
+    spawnMenuOpen = false
+    local now = CurTime and CurTime() or 0
+    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
+end)
+hook.Add("OnContextMenuOpen", "nw_aa_contextmenu_open", function()
+    contextMenuOpen = true
+    local now = CurTime and CurTime() or 0
+    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
+end)
+hook.Add("OnContextMenuClose", "nw_aa_contextmenu_close", function()
+    contextMenuOpen = false
+    local now = CurTime and CurTime() or 0
+    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
+end)
+
+local function isSpawnMenuActive(ply)
+    local now = CurTime and CurTime() or 0
+    if aaSpawnSuspendUntil > now + 2 then
+        aaSpawnSuspendUntil = 0
+    end
+
+    local qOpen = spawnMenuOpen
+    local sm = _G.g_SpawnMenu
+    if IsValid(sm) and sm.IsVisible then
+        qOpen = sm:IsVisible() and true or false
+        if not qOpen then spawnMenuOpen = false end
+    end
+
+    local cOpen = contextMenuOpen
+    local cm = _G.g_ContextMenu
+    if IsValid(cm) and cm.IsVisible then
+        cOpen = cm:IsVisible() and true or false
+        if not cOpen then contextMenuOpen = false end
+    end
+
+    local gameUi = gui and gui.IsGameUIVisible and gui.IsGameUIVisible() or false
+    local cursorOther = false
+    if not qOpen and not cOpen and vgui and vgui.CursorVisible and vgui.CursorVisible() then
+        local nwMenu = IsValid(NW.MainFrame) and (not NW.MainFrame.IsVisible or NW.MainFrame:IsVisible())
+        local typing = ply and ply.IsTyping and ply:IsTyping()
+        if not nwMenu and not typing then
+            cursorOther = true
+        end
+    end
+
+    if qOpen or cOpen or gameUi or cursorOther then
+        aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
+        return true
+    end
+    return now < aaSpawnSuspendUntil
+end
 
 local autofirePrev = false
 local waitingForChance = false
@@ -62,20 +124,21 @@ local function isReloadingClient(wep)
     return false
 end
 
+local adsCvarCache = {}
+local function adsCvarBool(name)
+    local cv = adsCvarCache[name]
+    if cv == nil then
+        cv = GetConVar and GetConVar(name) or false
+        adsCvarCache[name] = cv
+    end
+    return cv and cv:GetBool() or false
+end
+
 local function isHoldAdsWeapon(wep)
     if not IsValid(wep) then return false end
-    if wep.ArcCW then
-        local cv = GetConVar("arccw_toggleads")
-        return not (cv and cv:GetBool())
-    end
-    if wep.ARC9 then
-        local cv = GetConVar("arc9_toggleads")
-        return not (cv and cv:GetBool())
-    end
-    if wep.IsTFAWeapon then
-        local cv = GetConVar("cl_tfa_ironsights_toggle")
-        return not (cv and cv:GetBool())
-    end
+    if wep.ArcCW then return not adsCvarBool("arccw_toggleads") end
+    if wep.ARC9 then return not adsCvarBool("arc9_toggleads") end
+    if wep.IsTFAWeapon then return not adsCvarBool("cl_tfa_ironsights_toggle") end
     return false
 end
 
@@ -138,7 +201,7 @@ local function autofireShouldFire(ply, cmd, ignore_cooldown)
         local to = (tpos - ply:GetShootPos()):GetNormalized()
         if math.deg(math.acos(math.Clamp(fwd:Dot(to), -1, 1))) > 2 then return false end
     end
-    return true, wep, tgt, tpos, is_bt == true, bt_hg
+    return true, wep, tgt, tpos, is_bt == true, bt_hg, is_vis == true
 end
 
 local function handleAutoScope(ply, cmd, wep, wantFire)
@@ -308,6 +371,7 @@ local function doAutoFire(ply, cmd)
 
     if curWep ~= dtClient.wep or not IsValid(curWep) or isReloadingClient(curWep) or (curWep.Clip1 and curWep:Clip1() == 0) or cmd:KeyDown(IN_RELOAD) or now > dtClient.until_t then
         dtClient.state = 0
+        dtClient.manual = false
         dtClient.wep = curWep
     end
 
@@ -320,11 +384,11 @@ local function doAutoFire(ply, cmd)
     end
 
     local dtBonusTick = (dtClient.state == 2)
-    local fire, wep, target, aimPos, aimBt, aimBtHg = false, nil, nil, nil, false, nil
+    local fire, wep, target, aimPos, aimBt, aimBtHg, aimVis = false, nil, nil, nil, false, nil, false
 
     if ply:Alive() and not vgui.CursorVisible() and not gui.IsGameUIVisible() and not ply:IsTyping() then
         if cvarOn("cl_weapon_autofire") then
-            fire, wep, target, aimPos, aimBt, aimBtHg = autofireShouldFire(ply, cmd, dtBonusTick)
+            fire, wep, target, aimPos, aimBt, aimBtHg, aimVis = autofireShouldFire(ply, cmd, dtBonusTick)
         end
         if not fire and cvarOn("cl_weapon_triggerbot") then
             fire, wep, target = triggerbotShouldFire(ply, cmd, dtBonusTick)
@@ -365,9 +429,10 @@ local function doAutoFire(ply, cmd)
     end
 
     local activeMinDmg = NW.activeMinDamage and NW.activeMinDamage() or cvarInt("cl_nw_min_damage", 0)
-    local needCheck = (activeMinDmg > 0 or cvarOn("cl_nw_hitchance") or cvarOn("cl_nw_hitchance_ovr_on"))
+    local hcActive = (NW.isHitChanceEnabled and NW.isHitChanceEnabled()) or cvarOn("cl_nw_hitchance") or cvarOn("cl_nw_hitchance_ovr_on")
+    local needCheck = (activeMinDmg > 0 or hcActive)
     local cfg = needCheck and get_cfg(ply) or nil
-    local rPos, rVis, rEnt, rBt, rHg = aimPos, (aimPos ~= nil), target, aimBt, aimBtHg
+    local rPos, rVis, rEnt, rBt, rHg = aimPos, aimVis, target, aimBt, aimBtHg
     if cfg and cfg.aimbot_toggle and cfg.aimbot_mode ~= 1 and not rPos then
         rPos, rVis, rEnt, rBt, rHg = get_aim_target(ply, cfg, (NW.realAng or cmd:GetViewAngles()):Forward())
         if rPos and (rVis or cfg.aim_thru_walls) and IsValid(rEnt) then
@@ -399,7 +464,8 @@ local function doAutoFire(ply, cmd)
         end
     end
 
-    if cvarOn("cl_nw_hitchance") or cvarOn("cl_nw_hitchance_ovr_on") then
+    if not (rBt or (cfg and cfg.aim_thru_walls and not rVis))
+        and ((NW.isHitChanceEnabled and NW.isHitChanceEnabled()) or cvarOn("cl_nw_hitchance") or cvarOn("cl_nw_hitchance_ovr_on")) then
         local angle = NW.realAng or cmd:GetViewAngles()
         local redirected = false
         if cfg and cfg.aimbot_toggle and cfg.aimbot_mode ~= 1 then
@@ -437,6 +503,7 @@ local function doAutoFire(ply, cmd)
         local hasSecondRound = (not wep.Clip1) or wep:Clip1() < 0 or wep:Clip1() > 1 or cvarOn("cl_weapon_infinite_ammo")
         if IsValid(wep) and hasSecondRound and isDoubleTapReadyClient(ply) then
             dtClient.state = 1
+            dtClient.manual = false
             dtClient.wep = wep
             dtClient.until_t = now + 0.22
             dtAimHold = true
@@ -627,7 +694,8 @@ local function trackReal(cmd, mouseFix)
     if real and last then
         local dp = math.NormalizeAngle(va.p - last.p)
         if mouseFix or math.abs(last.p) > 60 then
-            local my = cmd:GetMouseY()
+            local cursorVis = vgui and vgui.CursorVisible and vgui.CursorVisible() or false
+            local my = (cursorVis or not cmd.GetMouseY) and 0 or cmd:GetMouseY()
             if not pitchScale then
                 local mp, sn = GetConVar("m_pitch"), GetConVar("sensitivity")
                 pitchScale = (mp and mp:GetFloat() or 0.022) * (sn and sn:GetFloat() or 3)
@@ -815,7 +883,7 @@ local function handleAutoGrenadeRelease(ply, cmd, throwing)
     local req = math.Clamp(cvarInt("cl_nw_autogrenade_dmg", 45), 10, 100)
     local myTeam = ply:Team()
     for _, ent in ipairs(getTargets()) do
-        if IsValid(ent) and ent ~= ply and ent:Health() > 0 and not ent:GetNoDraw() then
+        if IsValid(ent) and ent ~= ply and ent:Health() > 0 and not ent:GetNoDraw() and not (ent.IsDormant and ent:IsDormant()) then
             local isPly = ent:IsPlayer()
             local ok = (isPly and cfg.target_players and ent:GetObserverMode() == OBS_MODE_NONE and (myTeam == TEAM_UNASSIGNED or ent:Team() ~= myTeam))
                 or ((not isPly) and cfg.target_npcs)
@@ -858,7 +926,7 @@ function NW.calcFreestandYaw(ply, baseYaw)
     local refPos = nil
     if NW.rageState and IsValid(NW.rageState.entity) and NW.rageState.entity ~= ply then
         local re = NW.rageState.entity
-        if not re.Alive or re:Alive() then
+        if (not re.Alive or re:Alive()) and (not re.Health or re:Health() > 0) then
             refPos = (re.EyePos and re:EyePos()) or (re.WorldSpaceCenter and re:WorldSpaceCenter()) or re:GetPos()
         end
     end
@@ -869,6 +937,7 @@ function NW.calcFreestandYaw(ply, baseYaw)
         local lookFwd = Angle(0, baseYaw, 0):Forward()
         for _, ent in ipairs(NW.getTargets() or {}) do
             if IsValid(ent) and ent ~= ply and (not ent.Alive or ent:Alive())
+                and (not ent.Health or ent:Health() > 0)
                 and not (ent.IsDormant and ent:IsDormant())
                 and not (ent.GetNoDraw and ent:GetNoDraw()) then
                 local isPly = ent.IsPlayer and ent:IsPlayer() or false
@@ -1085,9 +1154,9 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
     if aa_on and NW.realAng then
         local real = NW.realAng
 
-        local adsAttack2 = activeWep and ((isPlayerScoped and isPlayerScoped(ply, activeWep)) or (canWeaponScope and canWeaponScope(activeWep, true))) or false
+        local adsAttack2 = activeWep and cmd:KeyDown(IN_ATTACK2) and ((isPlayerScoped and isPlayerScoped(ply, activeWep)) or (canWeaponScope and canWeaponScope(activeWep, true))) or false
         local acting = throwing or dtAimHold or cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_USE)
-            or (cmd:KeyDown(IN_ATTACK2) and not adsAttack2)
+            or (cmd:KeyDown(IN_ATTACK2) and not adsAttack2) or isSpawnMenuActive(ply)
 
         local fake_yaw = real.y
         if not acting then

@@ -41,14 +41,19 @@ cvars.AddChangeCallback("cl_nw_world_bloom_preset", function(_, _, new)
 end, "nw_bloom_preset_cb")
 
 local SKY_PRESETS = {
-    [0] = { id = "pink_sunset",     kind = "png", fog = { 225, 125, 175 }, sunCol = { 255, 200, 220 }, meteorCol = { 255, 165, 225 } },
-    [1] = { id = "purple_nebula",   kind = "png", fog = { 64,  34,  112 }, sunCol = { 195, 145, 255 }, meteorCol = { 175, 120, 255 } },
-    [2] = { id = "midnight_clouds", kind = "png", fog = { 34,  48,  76  }, sunCol = { 205, 225, 255 }, meteorCol = { 155, 210, 255 } },
-    [3] = { id = "aurora_night",    kind = "png", fog = { 26,  76,  86  }, sunCol = { 145, 255, 220 }, meteorCol = { 115, 255, 205 } },
-    [4] = { id = "crimson_dusk",    kind = "png", fog = { 155, 48,  52  }, sunCol = { 255, 130, 85  }, meteorCol = { 255, 115, 75  } },
-    [5] = { id = "sky_day01_09",    kind = "src", prefix = "sky_day01_09",   fog = { 150, 175, 205 }, sunCol = { 255, 240, 210 }, meteorCol = { 220, 235, 255 } },
-    [6] = { id = "sky_day02_05",    kind = "src", prefix = "sky_day02_05",   fog = { 110, 118, 128 }, sunCol = { 220, 225, 235 }, meteorCol = { 185, 200, 225 } },
-    [7] = { id = "sky_borealis01",  kind = "src", prefix = "sky_borealis01", fog = { 82,  102, 122 }, sunCol = { 215, 230, 250 }, meteorCol = { 175, 215, 255 } },
+    [0]  = { id = "pink_sunset",     kind = "png", name = "Pink Sunset",     cacheKey = "png_pink_sunset",     fog = { 225, 125, 175 }, sunCol = { 255, 200, 220 }, meteorCol = { 255, 165, 225 } },
+    [1]  = { id = "purple_nebula",   kind = "png", name = "Purple Nebula",   cacheKey = "png_purple_nebula",   fog = { 64,  34,  112 }, sunCol = { 195, 145, 255 }, meteorCol = { 175, 120, 255 } },
+    [2]  = { id = "midnight_clouds", kind = "png", name = "Midnight Clouds", cacheKey = "png_midnight_clouds", fog = { 34,  48,  76  }, sunCol = { 205, 225, 255 }, meteorCol = { 155, 210, 255 } },
+    [3]  = { id = "aurora_night",    kind = "png", name = "Aurora Night",    cacheKey = "png_aurora_night",    fog = { 26,  76,  86  }, sunCol = { 145, 255, 220 }, meteorCol = { 115, 255, 205 } },
+    [4]  = { id = "crimson_dusk",     kind = "png", name = "Crimson Dusk",     cacheKey = "png_crimson_dusk",     fog = { 155, 48,  52  }, sunCol = { 255, 130, 85  }, meteorCol = { 255, 115, 75  } },
+    [5]  = { id = "sakura_twilight",  kind = "png", name = "Sakura Twilight",  cacheKey = "png_sakura_twilight",  fog = { 195, 118, 158 }, sunCol = { 255, 205, 228 }, meteorCol = { 255, 175, 220 } },
+    [6]  = { id = "solaris_nebula",   kind = "png", name = "Solaris Nebula",   cacheKey = "png_solaris_nebula",   fog = { 62,  68,  128 }, sunCol = { 255, 195, 105 }, meteorCol = { 125, 195, 255 } },
+    [7]  = { id = "neon_tokyo_night", kind = "png", name = "Neon Tokyo Night", cacheKey = "png_neon_tokyo_night", fog = { 46,  54,  112 }, sunCol = { 130, 235, 255 }, meteorCol = { 255, 95,  215 } },
+    [8]  = { id = "cyber_synthwave",  kind = "png", name = "Cyber Synthwave",  cacheKey = "png_cyber_synthwave",  fog = { 165, 58,  155 }, sunCol = { 255, 95,  210 }, meteorCol = { 85,  235, 255 } },
+    [9]  = { id = "blood_moon",      kind = "png", name = "Blood Moon",      cacheKey = "png_blood_moon",      fog = { 110, 20,  28  }, sunCol = { 255, 55,  60  }, meteorCol = { 255, 90,  85  } },
+    [10] = { id = "emerald_cosmos",  kind = "png", name = "Emerald Cosmos",  cacheKey = "png_emerald_cosmos",  fog = { 28,  105, 88  }, sunCol = { 115, 255, 195 }, meteorCol = { 90,  245, 185 } },
+    [11] = { id = "golden_horizon",  kind = "png", name = "Golden Horizon",  cacheKey = "png_golden_horizon",  fog = { 225, 145, 72  }, sunCol = { 255, 205, 115 }, meteorCol = { 255, 180, 95  } },
+    [12] = { id = "arctic_eclipse",  kind = "png", name = "Arctic Eclipse",  cacheKey = "png_arctic_eclipse",  fog = { 56,  92,  135 }, sunCol = { 175, 228, 255 }, meteorCol = { 150, 220, 255 } },
 }
 NW.skyPresets = SKY_PRESETS
 
@@ -95,40 +100,15 @@ do
         }
     end
 
-    local function wrapSourceSkyMat(cacheKey, prefix, side)
-        local rawMat = Material("skybox/" .. prefix .. side)
-        if not rawMat or (rawMat.IsError and rawMat:IsError()) then return nil end
-        if CreateMaterial then
-            local tex = rawMat.GetString and rawMat:GetString("$basetexture")
-            if not tex or tex == "" then tex = "skybox/" .. prefix .. side end
-            local wrapped = CreateMaterial("nw_sky_src_" .. cacheKey .. "_" .. side, "UnlitGeneric", {
-                ["$basetexture"] = tex,
-                ["$ignorez"] = 1,
-                ["$nofog"] = 1,
-                ["$nolod"] = 1,
-            })
-            if wrapped and (not wrapped.IsError or not wrapped:IsError()) then
-                return wrapped
-            end
-        end
-        return rawMat
-    end
-
-    local function loadPresetFaces(cacheKey, kind, idOrPrefix)
+    local function loadPresetFaces(cacheKey, id)
         if skyFaceCache[cacheKey] ~= nil then
             return skyFaceCache[cacheKey] or nil
         end
         local faces = {}
         local ok = true
         for _, f in ipairs(CUBE_FACES) do
-            local m
-            if kind == "png" then
-                m = Material("neverwin/skybox/" .. idOrPrefix .. "_" .. f.side .. ".png", "smooth")
-                if not m or (m.IsError and m:IsError()) then ok = false break end
-            else
-                m = wrapSourceSkyMat(cacheKey, idOrPrefix, f.side)
-                if not m then ok = false break end
-            end
+            local m = Material("neverwin/skybox/" .. id .. "_" .. f.side .. ".png", "smooth")
+            if not m or (m.IsError and m:IsError()) then ok = false break end
             faces[f.side] = m
         end
         skyFaceCache[cacheKey] = ok and faces or false
@@ -138,15 +118,10 @@ do
     local function resolveActiveSky()
         local style = math.Clamp(cvarInt("cl_nw_world_sky_style", 0), 0, #SKY_PRESETS)
         local preset = SKY_PRESETS[style] or SKY_PRESETS[0]
-        local faces
-        if preset.kind == "png" then
-            faces = loadPresetFaces("png_" .. preset.id, "png", preset.id)
-        elseif preset.kind == "src" then
-            faces = loadPresetFaces("src_" .. preset.prefix, "src", preset.prefix)
-        end
+        local faces = loadPresetFaces(preset.cacheKey, preset.id)
         if not faces then
             preset = SKY_PRESETS[0]
-            faces = loadPresetFaces("png_" .. preset.id, "png", preset.id)
+            faces = loadPresetFaces(preset.cacheKey, preset.id)
         end
         return faces, preset
     end
@@ -171,9 +146,14 @@ do
         return preset
     end
 
-    local function rotPoint(p, R, rc, rs)
+    local skyOrigin, skyP1, skyP2, skyP3, skyP4, skySunPos, skyStarPos, skyMHead, skyMTail
+    local skyCol = Color(255, 255, 255, 255)
+    local skyQuadCol = Color(255, 255, 255, 255)
+
+    local function rotPointInto(out, p, R, rc, rs)
         local x, y, z = p[1] * R, p[2] * R, p[3] * R
-        return Vector(x * rc - y * rs, x * rs + y * rc, z)
+        out.x, out.y, out.z = x * rc - y * rs, x * rs + y * rc, z
+        return out
     end
 
     hook.Add("PostDraw2DSkyBox", "nw_world_skybox", function()
@@ -183,7 +163,17 @@ do
         local faces, preset = resolveActiveSky()
         if not faces then return end
 
+        if not skyOrigin then
+            skyOrigin = Vector(0, 0, 0)
+            skyP1, skyP2, skyP3, skyP4 = Vector(), Vector(), Vector(), Vector()
+            skySunPos, skyStarPos = Vector(), Vector()
+            skyMHead, skyMTail = Vector(), Vector()
+        end
+
         local mr, mg, mb = NW.getSkyColorMultiplier(now)
+        local qr = math.Clamp(math.Round(mr * 255), 0, 255)
+        local qg = math.Clamp(math.Round(mg * 255), 0, 255)
+        local qb = math.Clamp(math.Round(mb * 255), 0, 255)
         local rotDeg = now * cvarFloat("cl_nw_world_sky_rot", 2) * 0.45
         local rotRad = math.rad(rotDeg)
         local rc, rs = math.cos(rotRad), math.sin(rotRad)
@@ -191,46 +181,47 @@ do
         render.OverrideDepthEnable(true, false)
         if render.SuppressEngineLighting then render.SuppressEngineLighting(true) end
         if render.CullMode and MATERIAL_CULLMODE_NONE then render.CullMode(MATERIAL_CULLMODE_NONE) end
-        cam.Start3D(Vector(0, 0, 0), EyeAngles())
+        cam.Start3D(skyOrigin, EyeAngles())
 
         local R = 240
         local eps = 0.0015
         local u0, u1, v0, v1 = eps, 1 - eps, eps, 1 - eps
+        local hasMesh = mesh and mesh.Begin and MATERIAL_QUADS
+        skyQuadCol.r, skyQuadCol.g, skyQuadCol.b, skyQuadCol.a = qr, qg, qb, 255
         if render.SetColorModulation then render.SetColorModulation(mr, mg, mb) end
         for _, f in ipairs(CUBE_FACES) do
             local mat = faces[f.side]
             if mat then
-                if mat.SetVector then mat:SetVector("$color", Vector(mr, mg, mb)) end
                 render.SetMaterial(mat)
-                if mesh and mesh.Begin and MATERIAL_QUADS then
+                if hasMesh then
                     mesh.Begin(MATERIAL_QUADS, 1)
-                    mesh.Position(rotPoint(f.tl, R, rc, rs))
+                    mesh.Position(rotPointInto(skyP1, f.tl, R, rc, rs))
                     mesh.TexCoord(0, u0, v0)
-                    mesh.Color(255, 255, 255, 255)
+                    mesh.Color(qr, qg, qb, 255)
                     mesh.AdvanceVertex()
 
-                    mesh.Position(rotPoint(f.tr, R, rc, rs))
+                    mesh.Position(rotPointInto(skyP2, f.tr, R, rc, rs))
                     mesh.TexCoord(0, u1, v0)
-                    mesh.Color(255, 255, 255, 255)
+                    mesh.Color(qr, qg, qb, 255)
                     mesh.AdvanceVertex()
 
-                    mesh.Position(rotPoint(f.br, R, rc, rs))
+                    mesh.Position(rotPointInto(skyP3, f.br, R, rc, rs))
                     mesh.TexCoord(0, u1, v1)
-                    mesh.Color(255, 255, 255, 255)
+                    mesh.Color(qr, qg, qb, 255)
                     mesh.AdvanceVertex()
 
-                    mesh.Position(rotPoint(f.bl, R, rc, rs))
+                    mesh.Position(rotPointInto(skyP4, f.bl, R, rc, rs))
                     mesh.TexCoord(0, u0, v1)
-                    mesh.Color(255, 255, 255, 255)
+                    mesh.Color(qr, qg, qb, 255)
                     mesh.AdvanceVertex()
                     mesh.End()
                 elseif render.DrawQuad then
                     render.DrawQuad(
-                        rotPoint(f.tl, R, rc, rs),
-                        rotPoint(f.tr, R, rc, rs),
-                        rotPoint(f.br, R, rc, rs),
-                        rotPoint(f.bl, R, rc, rs),
-                        Color(math.Clamp(math.Round(mr * 255), 0, 255), math.Clamp(math.Round(mg * 255), 0, 255), math.Clamp(math.Round(mb * 255), 0, 255), 255)
+                        rotPointInto(skyP1, f.tl, R, rc, rs),
+                        rotPointInto(skyP2, f.tr, R, rc, rs),
+                        rotPointInto(skyP3, f.br, R, rc, rs),
+                        rotPointInto(skyP4, f.bl, R, rc, rs),
+                        skyQuadCol
                     )
                 end
             end
@@ -241,15 +232,18 @@ do
             local pRad = math.rad(math.Clamp(cvarFloat("cl_nw_world_sky_sun_p", 22), 2, 85))
             local yRad = math.rad(cvarFloat("cl_nw_world_sky_sun_y", 135) + rotDeg)
             local cp = math.cos(pRad)
-            local sPos = Vector(math.cos(yRad) * cp * 210, math.sin(yRad) * cp * 210, math.sin(pRad) * 210)
+            skySunPos.x, skySunPos.y, skySunPos.z = math.cos(yRad) * cp * 210, math.sin(yRad) * cp * 210, math.sin(pRad) * 210
             local sc = preset.sunCol
             local sr = math.Clamp(math.Round(sc[1] * math.min(mr, 1.35)), 0, 255)
             local sg = math.Clamp(math.Round(sc[2] * math.min(mg, 1.35)), 0, 255)
             local sb = math.Clamp(math.Round(sc[3] * math.min(mb, 1.35)), 0, 255)
             render.SetMaterial(mat_glow)
-            render.DrawSprite(sPos, 150, 150, Color(sr, sg, sb, 65))
-            render.DrawSprite(sPos, 54, 54, Color(sr, sg, sb, 165))
-            render.DrawSprite(sPos, 20, 20, Color(255, 250, 245, 235))
+            skyCol.r, skyCol.g, skyCol.b, skyCol.a = sr, sg, sb, 65
+            render.DrawSprite(skySunPos, 150, 150, skyCol)
+            skyCol.a = 165
+            render.DrawSprite(skySunPos, 54, 54, skyCol)
+            skyCol.r, skyCol.g, skyCol.b, skyCol.a = 255, 250, 245, 235
+            render.DrawSprite(skySunPos, 20, 20, skyCol)
         end
 
         if cvarOn("cl_nw_world_sky_stars") and not mat_glow:IsError() then
@@ -263,7 +257,9 @@ do
                 local tw = 0.55 + 0.45 * math.sin(now * st.spd + st.ph)
                 local a = math.floor(255 * tw)
                 local sz = st.sz * (0.85 + 0.30 * tw)
-                render.DrawSprite(Vector(rx * SR, ry * SR, st.z * SR), sz, sz, Color(st.r, st.g, st.b, a))
+                skyStarPos.x, skyStarPos.y, skyStarPos.z = rx * SR, ry * SR, st.z * SR
+                skyCol.r, skyCol.g, skyCol.b, skyCol.a = st.r, st.g, st.b, a
+                render.DrawSprite(skyStarPos, sz, sz, skyCol)
             end
         end
 
@@ -292,15 +288,22 @@ do
                 else
                     local frac = age / m.life
                     local fade = math.sin(frac * math.pi)
-                    local head = m.start + m.dir * (age * m.spd)
-                    local tail = head - m.dir * 34
+                    local travel = age * m.spd
+                    skyMHead.x = m.start.x + m.dir.x * travel
+                    skyMHead.y = m.start.y + m.dir.y * travel
+                    skyMHead.z = m.start.z + m.dir.z * travel
+                    skyMTail.x = skyMHead.x - m.dir.x * 34
+                    skyMTail.y = skyMHead.y - m.dir.y * 34
+                    skyMTail.z = skyMHead.z - m.dir.z * 34
                     if not mat_beam:IsError() then
                         render.SetMaterial(mat_beam)
-                        render.DrawBeam(head, tail, 2.2, 0, 1, Color(mc[1], mc[2], mc[3], math.floor(220 * fade)))
+                        skyCol.r, skyCol.g, skyCol.b, skyCol.a = mc[1], mc[2], mc[3], math.floor(220 * fade)
+                        render.DrawBeam(skyMHead, skyMTail, 2.2, 0, 1, skyCol)
                     end
                     if not mat_glow:IsError() then
                         render.SetMaterial(mat_glow)
-                        render.DrawSprite(head, 7, 7, Color(255, 255, 255, math.floor(255 * fade)))
+                        skyCol.r, skyCol.g, skyCol.b, skyCol.a = 255, 255, 255, math.floor(255 * fade)
+                        render.DrawSprite(skyMHead, 7, 7, skyCol)
                     end
                 end
             end
@@ -427,6 +430,7 @@ do
     local cachedWorldEnt = nil
     local moddedProps = {}
     local lastWorldKey = nil
+    local lastWAct, lastWR, lastWG, lastWB = nil, nil, nil, nil
     local lastPropKey = nil
     local nextPropScan = 0
 
@@ -565,6 +569,7 @@ do
         if lastWorldKey ~= nil then
             applyWorldMaterials(false, 1, 1, 1)
             lastWorldKey = nil
+            lastWAct = nil
         end
         if lastPropKey ~= nil or next(moddedProps) ~= nil then
             restoreProps()
@@ -587,19 +592,21 @@ do
         local asus = cvarInt("cl_nw_world_asus", 100)
 
         local wAct, wr, wg, wb = NW.calcWorldModulation(nightOn, nightAmt, modOn, modR, modG, modB)
-        local worldKey = wAct and string.format("1:%.3f:%.3f:%.3f", wr, wg, wb) or "0"
-        if worldKey ~= lastWorldKey then
+        local wrQ, wgQ, wbQ = wAct and math.Round(wr * 1000) or 0, wAct and math.Round(wg * 1000) or 0, wAct and math.Round(wb * 1000) or 0
+        if (lastWorldKey == nil and wAct) or (lastWorldKey ~= nil and (not wAct or lastWR ~= wrQ or lastWG ~= wgQ or lastWB ~= wbQ)) then
             if wAct then
                 applyWorldMaterials(true, wr, wg, wb)
-                lastWorldKey = worldKey
+                lastWorldKey = true
+                lastWAct, lastWR, lastWG, lastWB = true, wrQ, wgQ, wbQ
             else
                 if lastWorldKey ~= nil then applyWorldMaterials(false, 1, 1, 1) end
                 lastWorldKey = nil
+                lastWAct = nil
             end
         end
 
         local pAct, pr, pg, pb, pa = NW.calcPropModulation(nightOn, nightAmt, modOn, modR, modG, modB, propOn, propR, propG, propB, asus)
-        local propKey = pAct and string.format("1:%d:%d:%d:%d", pr, pg, pb, pa) or "0"
+        local propKey = pAct and (((pr * 256 + pg) * 256 + pb) * 256 + pa) or 0
         local now = CurTime and CurTime() or 0
         local keyChanged = (propKey ~= lastPropKey)
         if keyChanged or forceProps or (pAct and now >= nextPropScan) then
@@ -641,7 +648,7 @@ do
                     cvarInt("cl_nw_world_asus", 100)
                 )
                 if pAct then
-                    local key = string.format("1:%d:%d:%d:%d", pr, pg, pb, pa)
+                    local key = ((pr * 256 + pg) * 256 + pb) * 256 + pa
                     applyPropEntity(ent, pr, pg, pb, pa, key, true)
                 end
             end)
@@ -876,9 +883,28 @@ local function buildPolyline(segs, tileLen)
     return pts
 end
 
+local scratchSolidCol = Color(255, 255, 255, 255)
+local scratchColB = Color(255, 255, 255, 255)
+local scratchHalf, scratchNegHalf, scratchUpZ, scratchRipplePt, scratchRipplePrev
+
+local function ensureTracerScratch()
+    if not scratchHalf then
+        scratchHalf = Vector()
+        scratchNegHalf = Vector()
+        scratchUpZ = Vector(0, 0, 1)
+        scratchRipplePt = Vector()
+        scratchRipplePrev = Vector()
+    end
+end
+
 local function drawBeamItem(item, width, alpha, c1, c2, grad, style, tileLen, whiteCore)
     if alpha <= 0 then return end
     local segs = item.segs
+    if whiteCore then
+        scratchSolidCol.r, scratchSolidCol.g, scratchSolidCol.b, scratchSolidCol.a = 255, 255, 255, alpha
+    else
+        scratchSolidCol.r, scratchSolidCol.g, scratchSolidCol.b, scratchSolidCol.a = c1.r, c1.g, c1.b, alpha
+    end
     if style ~= 2 and render.StartBeam and render.AddBeam and render.EndBeam then
         local pts = item.poly
         if not pts then
@@ -887,23 +913,21 @@ local function drawBeamItem(item, width, alpha, c1, c2, grad, style, tileLen, wh
         end
         if not pts or #pts < 2 then return end
 
-        local solidCol = whiteCore and Color(255, 255, 255, alpha) or Color(c1.r, c1.g, c1.b, alpha)
         render.StartBeam(#pts)
         for i = 1, #pts do
             local pt = pts[i]
-            local col = (grad and not whiteCore) and lerpCol(c1, c2, pt.t, alpha) or solidCol
+            local col = (grad and not whiteCore) and lerpCol(c1, c2, pt.t, alpha) or scratchSolidCol
             render.AddBeam(pt.pos, width, pt.u, col)
         end
         render.EndBeam()
         return
     end
 
-    local solidCol = whiteCore and Color(255, 255, 255, alpha) or Color(c1.r, c1.g, c1.b, alpha)
     local totalLen = math.max((item.bl.to - item.from):Length(), 1)
     local denom = (tileLen and tileLen > 0) and tileLen or totalLen
     for i = 1, #segs do
         local sg = segs[i]
-        local col = (grad and not whiteCore) and lerpCol(c1, c2, sg[3], alpha) or solidCol
+        local col = (grad and not whiteCore) and lerpCol(c1, c2, sg[3], alpha) or scratchSolidCol
         local u0 = (sg[4] or 0) * totalLen / denom
         local u1 = (sg[5] or 1) * totalLen / denom
         render.DrawBeam(sg[1], sg[2], width, u0, u1, col)
@@ -919,12 +943,15 @@ end
 
 local function drawImpactRing(bl, age, baseSize, col, densityScale)
     if age < 0 or age >= 0.45 then return end
+    ensureTracerScratch()
     local frac = age / 0.45
     local ease = 1 - (1 - frac) * (1 - frac)
-    local n = bl.normal or Vector(0, 0, 1)
+    local n = bl.normal or scratchUpZ
     local ang = n:Angle()
     local right, up = ang:Right(), ang:Up()
-    local center = bl.to + n * 0.8
+    local cx = bl.to.x + n.x * 0.8
+    local cy = bl.to.y + n.y * 0.8
+    local cz = bl.to.z + n.z * 0.8
     local radius = 2 + ease * ((bl.hitTarget and 24 or 16) + baseSize * 2.5)
     local a = math.floor(235 * (1 - frac) * (1 - frac) * densityScale)
     if a <= 2 then return end
@@ -939,16 +966,23 @@ local function drawImpactRing(bl, age, baseSize, col, densityScale)
     if render.StartBeam and render.AddBeam and render.EndBeam then
         render.StartBeam(RIPPLE_STEPS + 1)
         for i = 0, RIPPLE_STEPS do
-            local p = center + right * (rippleCos[i] * radius) + up * (rippleSin[i] * radius)
-            render.AddBeam(p, rw, i / RIPPLE_STEPS, rc)
+            local cr, sr = rippleCos[i] * radius, rippleSin[i] * radius
+            scratchRipplePt.x = cx + right.x * cr + up.x * sr
+            scratchRipplePt.y = cy + right.y * cr + up.y * sr
+            scratchRipplePt.z = cz + right.z * cr + up.z * sr
+            render.AddBeam(scratchRipplePt, rw, i / RIPPLE_STEPS, rc)
         end
         render.EndBeam()
     else
-        local prev
+        local hasPrev = false
         for i = 0, RIPPLE_STEPS do
-            local p = center + right * (rippleCos[i] * radius) + up * (rippleSin[i] * radius)
-            if prev then render.DrawBeam(prev, p, rw, 0, 1, rc) end
-            prev = p
+            local cr, sr = rippleCos[i] * radius, rippleSin[i] * radius
+            scratchRipplePt.x = cx + right.x * cr + up.x * sr
+            scratchRipplePt.y = cy + right.y * cr + up.y * sr
+            scratchRipplePt.z = cz + right.z * cr + up.z * sr
+            if hasPrev then render.DrawBeam(scratchRipplePrev, scratchRipplePt, rw, 0, 1, rc) end
+            scratchRipplePrev.x, scratchRipplePrev.y, scratchRipplePrev.z = scratchRipplePt.x, scratchRipplePt.y, scratchRipplePt.z
+            hasPrev = true
         end
     end
 end
@@ -975,7 +1009,9 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
     local impact = cvarOn("cl_nw_bt_impact")
     local ripple = cvarOn("cl_nw_bt_ripple")
     local isize  = cvarFloat("cl_nw_bt_impact_size", 2)
-    local half   = Vector(isize, isize, isize)
+    ensureTracerScratch()
+    scratchHalf.x, scratchHalf.y, scratchHalf.z = isize, isize, isize
+    scratchNegHalf.x, scratchNegHalf.y, scratchNegHalf.z = -isize, -isize, -isize
     local now    = tracerNow()
 
     local c1, c2
@@ -985,7 +1021,8 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
     else
         scratchCol2.r, scratchCol2.g, scratchCol2.b, scratchCol2.a = cvarInt("cl_nw_bt_r", 124), cvarInt("cl_nw_bt_g", 92), cvarInt("cl_nw_bt_b", 255), 255
         c1 = scratchCol2
-        c2 = Color(cvarInt("cl_nw_bt_r2", 0), cvarInt("cl_nw_bt_g2", 200), cvarInt("cl_nw_bt_b2", 255))
+        scratchColB.r, scratchColB.g, scratchColB.b, scratchColB.a = cvarInt("cl_nw_bt_r2", 0), cvarInt("cl_nw_bt_g2", 200), cvarInt("cl_nw_bt_b2", 255), 255
+        c2 = scratchColB
     end
 
     for i = #q, 1, -1 do
@@ -1060,7 +1097,7 @@ hook.Add("PostDrawTranslucentRenderables", "nw_bullet_tracers_draw", function(de
             local item = drawList[i]
             if item.bl.hit then
                 scratchBoxCol.a = item.a
-                render.DrawWireframeBox(item.bl.to, angle_zero, -half, half, scratchBoxCol, false)
+                render.DrawWireframeBox(item.bl.to, angle_zero, scratchNegHalf, scratchHalf, scratchBoxCol, false)
             end
         end
     end

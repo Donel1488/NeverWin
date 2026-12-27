@@ -32,10 +32,10 @@ function NW.tracerOrigin(ply, fallback)
 
     if firstPerson then
         if IsValid(wep) then
-            for _, customVm in ipairs({ wep.CW_VM, wep.VM, wep.OwnerViewModel }) do
-                local pos = findMuzzleOn(customVm, customName)
-                if pos then return pos end
-            end
+            local pos = findMuzzleOn(wep.CW_VM, customName)
+                or findMuzzleOn(wep.VM, customName)
+                or findMuzzleOn(wep.OwnerViewModel, customName)
+            if pos then return pos end
         end
         local vm = ply.GetViewModel and ply:GetViewModel() or nil
         local pos = findMuzzleOn(vm, customName)
@@ -48,6 +48,11 @@ function NW.tracerOrigin(ply, fallback)
     return fallback
 end
 local cachedFrame, cachedPlayer, cachedList = -1, nil, {}
+local candidatesScratch = {}
+local function sortCandidates(a, b)
+    if a.distance == b.distance then return a.entity:EntIndex() < b.entity:EntIndex() end
+    return a.distance < b.distance
+end
 
 function NW.effectTargets(ply, allowed)
     local frame = FrameNumber()
@@ -56,25 +61,31 @@ function NW.effectTargets(ply, allowed)
     local range = math.Clamp(NW.cvarInt("cl_nw_effect_range", 0), 0, 20000)
     local limit = math.Clamp(NW.cvarInt("cl_nw_effect_limit", 0), 0, 64)
     local origin = ply:GetPos()
-    local candidates = {}
+    local cnt = 0
     for _, ent in ipairs(NW.getTargets()) do
         if allowed(ent, ply) then
             local distance = origin:DistToSqr(ent:GetPos())
             if range == 0 or distance <= range * range then
-                candidates[#candidates+1] = {entity=ent, distance=distance}
+                cnt = cnt + 1
+                local slot = candidatesScratch[cnt]
+                if not slot then
+                    slot = { entity = ent, distance = distance }
+                    candidatesScratch[cnt] = slot
+                else
+                    slot.entity, slot.distance = ent, distance
+                end
             end
         end
     end
-    if limit > 0 and #candidates > limit then
-        table.sort(candidates, function(a,b)
-            if a.distance == b.distance then return a.entity:EntIndex() < b.entity:EntIndex() end
-            return a.distance < b.distance
-        end)
+    for i = #candidatesScratch, cnt + 1, -1 do candidatesScratch[i] = nil end
+    if limit > 0 and cnt > limit then
+        table.sort(candidatesScratch, sortCandidates)
     end
-    cachedList = {}
-    for i=1, (limit > 0 and math.min(limit,#candidates) or #candidates) do
-        cachedList[i] = candidates[i].entity
+    local keep = limit > 0 and math.min(limit, cnt) or cnt
+    for i = 1, keep do
+        cachedList[i] = candidatesScratch[i].entity
     end
+    for i = #cachedList, keep + 1, -1 do cachedList[i] = nil end
     return cachedList
 end
 
@@ -83,10 +94,11 @@ function NW.submitGroupedHalos(entities, colorFor, thick, power, additive, walls
     for _, ent in ipairs(entities) do
         if IsValid(ent) then
             local color = colorFor(ent)
-            local key = color.r .. "/" .. color.g .. "/" .. color.b .. "/" .. (color.a or 255)
+            local a = color.a or 255
+            local key = color.r + color.g * 256 + color.b * 65536 + a * 16777216
             local group = groups[key]
             if not group then
-                group = {color=Color(color.r,color.g,color.b,color.a or 255), entities={}}
+                group = {color=Color(color.r,color.g,color.b,a), entities={}}
                 groups[key] = group
                 order[#order+1] = group
             end

@@ -238,10 +238,10 @@ Preview DOUBLE KILL|Прослушать DOUBLE KILL
 Preview RAMPAGE|Прослушать RAMPAGE
 Kill effect|Эффект убийства
 Off|Выкл.
-Dissolve|Растворение
-Ignite|Горение
-Freeze|Заморозка
-Zero-G|Невесомость
+Phantom lotus|Призрачный лотос
+Solar flare|Солнечная вспышка
+Prism burst|Призматический взрыв
+Crimson eclipse|Багровое затмение
 Teammates|Союзники
 Max distance (0 = off)|Дальность (0 = без ограничения)
 3D ESP Preview|Предпросмотр ESP
@@ -468,7 +468,7 @@ BunnyHop|Баннихоп
 Autostrafe|Автострейф
 Autostrafe mode|Режим автострейфа
 Legit|Плавный
-Rage|Резкий
+Aggressive|Агрессивный
 Directional|По направлению
 Auto-shift while bhopping|Автобег при прыжках
 Rage bhop|Ускоренный баннихоп
@@ -668,7 +668,6 @@ China hat|Шляпа
 ESP China hat|Шляпы ESP
 Grenade traj|Траектория гранат
 Snaplines|Линии до целей
-Custom skybox|Своё небо
 Keystrokes|Нажатия клавиш
 AA ghost|Призрак AA
 Bunnyhop|Баннихоп
@@ -772,8 +771,19 @@ Floating damage numbers|Всплывающие цифры урона
 Highlight crits & kills|Выделять криты и убийства
 Number size|Размер цифр
 Impact ring (beta)|Кольцо попадания (тест)
-Ice burst|Ледяной взрыв
-Sky lightning|Молния с неба
+Frost supernova|Ледяная сверхновая
+Astral thunder|Астральный гром
+Void vortex|Вихрь бездны
+Orbital beam|Орбитальный луч
+Soul ascension|Вознесение душ
+Plasma nova|Плазменная сверхновая
+Cyber shatter|Кибер-осколки
+Preview kill effect|Проверить эффект убийства
+Cyber Synthwave|Кибер-синтвейв
+Blood Moon|Кровавая луна
+Emerald Cosmos|Изумрудный космос
+Golden Horizon|Золотой горизонт
+Arctic Eclipse|Арктическое затмение
 Blizzard|Вьюга
 Favorites|Избранное
 Favorite settings|Избранные настройки
@@ -781,7 +791,6 @@ Click the star icon on any setting to pin it here.|Нажмите на звёз�
 Manage|Управление
 Clear favorites|Очистить избранное
 Panic / Clean screen|Паник-кнопка (чистый экран)
-KZ style (delta, pre & sync)|KZ-стиль (разгон, pre и синхра)
 Indicator style|Стиль индикаторов
 Classic|Классический
 Side pills (icons)|Боковые плашки (с иконками)
@@ -803,9 +812,7 @@ Save & Load|Сохранить и загрузить
 Save only|Только сохранить
 Clear editor|Очистить редактор
 Clear log|Очистить лог
-Load|Загрузить
 Unload|Выгрузить
-Auto|Авто
 Reload|Обновить
 Edit|Код
 Confirm?|Точно?
@@ -928,9 +935,9 @@ Pink Sunset|Розовый закат
 Midnight Clouds|Полуночные облака
 Aurora Night|Северное сияние
 Crimson Dusk|Багровые сумерки
-HL2 Clear Sky|Ясное небо HL2
-HL2 Overcast|Пасмурное небо HL2
-HL2 Borealis|Арктика HL2 (Borealis)
+Sakura Twilight|Сакуровые сумерки
+Solaris Nebula|Туманность Солярис
+Neon Tokyo Night|Неоновый Токио
 Sky brightness (%)|Яркость неба (%)
 Sky tint|Оттенок неба
 Atmosphere & stars|Атмосфера и звёзды
@@ -1011,16 +1018,59 @@ WALL|СТЕНА
 EDIT|РЕДАКТ
 Click to toggle|Клик — переключить
 Double-click to reset view|Двойной клик — сброс камеры
+Entities|Сущности
+Grenade countdown timer|Таймер до взрыва гранаты
+OOF arrow style|Стиль стрелок вне экрана
+Classic triangle|Классический треугольник
+Neverwin curved glow|Изогнутое свечение Neverwin
+Arrow glow|Свечение стрелок
+Arrow pulse|Пульсация стрелок
+Arrow distance|Дистанция у стрелок
+Hands overlay glow|Свечение поверх рук
+Entity ESP|ESP по энтити
+Printers & DarkRP|Принтеры и деньги (DarkRP)
+Items & ammo|Предметы и патроны
+Vehicles|Транспорт
+Custom classes|Пользовательские классы
+Entity 2D box|2D-рамка вокруг энтити
+Entity distance|Дистанция до энтити
+Entity max distance|Макс. дистанция энтити
+Entity color|Цвет ESP энтити
+Custom entity classes|Список классов энтити
+Scan map|Сканировать карту
+No custom entities found|Подходящие классы не найдены
+Add|Добавить
+Class name (e.g. money_printer)...|Имя класса (напр. money_printer)...
+Smooth third person|Плавный 3-е лицо переход
+Shoulder offset|Смещение камеры к плечу
+Remove viewmodel bob & sway|Убрать раскачку рук при ходьбе
+Startup animation|Анимация запуска
+Show startup animation on join|Анимация запуска при входе на сервер
+Preview startup animation|Показать анимацию запуска
+LOADED|ЗАГРУЖЕН
+Press [%s] to open menu|Нажми [%s] чтобы открыть меню
+Delete|Удалить
+Dr. Kleiner (Default)|Кляйнер (по умолчанию)
 ]=]
 for line in string.gmatch(catalog, "[^\n]+") do
     local key, value = string.match(line, "^(.-)|(.*)$")
-    if key then ru[key], en[value] = value, key end
+    if key then
+        ru[key] = value
+        if not en[value] then en[value] = key end
+    end
 end
 NW.translations = ru
 
+local langCvar, langCached, langFrame
+
 function NW.language()
-    local c = GetConVar("cl_nw_language")
-    return c and c:GetString() == "ru" and "ru" or "en"
+    local f = FrameNumber and FrameNumber() or nil
+    if f and langFrame == f and langCached ~= nil then return langCached end
+    langCvar = langCvar or GetConVar("cl_nw_language")
+    local v = langCvar and langCvar:GetString() == "ru" and "ru" or "en"
+    langCached = v
+    langFrame = f
+    return v
 end
 
 function NW.L(text, language)
@@ -1039,11 +1089,13 @@ function NW.localizeMessage(text)
     return NW.L(text)
 end
 
+local localizedDrawProxy = setmetatable({
+    SimpleText = function(text, ...) return _G.draw.SimpleText(NW.L(text), ...) end,
+    SimpleTextOutlined = function(text, ...) return _G.draw.SimpleTextOutlined(NW.L(text), ...) end
+}, {__index = function(_, key) return _G.draw[key] end})
+
 function NW.localizedDraw()
-    return setmetatable({
-        SimpleText = function(text, ...) return _G.draw.SimpleText(NW.L(text), ...) end,
-        SimpleTextOutlined = function(text, ...) return _G.draw.SimpleTextOutlined(NW.L(text), ...) end
-    }, {__index=function(_, key) return _G.draw[key] end})
+    return localizedDrawProxy
 end
 
 function NW.localizedOptionText(options, language)
@@ -1053,6 +1105,8 @@ function NW.localizedOptionText(options, language)
 end
 
 cvars.AddChangeCallback("cl_nw_language", function()
+    langFrame = nil
+    langCached = nil
     timer.Simple(0, function()
         if IsValid(NW.MainFrame) and NW.openMenu then NW.openMenu() NW.openMenu() end
     end)

@@ -199,14 +199,36 @@ local TREE_LIGHTS = {
     { -11, -19 }, { 0, -20 }, { 11, -18 },
     { -16, -11 }, { -5, -12 }, { 6, -11 }, { 15, -10 },
 }
+local treeCacheT, treeCacheActive = -10, 0
+local holidayScratch = Color(0, 0, 0, 255)
+local nyCdCacheSec, nyCdCacheVal = nil, nil
+local breathScratchCol = Color(215, 238, 255, 255)
+local fpGlowCol = Color(165, 215, 255, 100)
+local fpBodyCol = Color(230, 244, 255, 200)
+local fpHeelCol = Color(220, 238, 255, 180)
+local TREE_COL_TRUNK = Color(98, 68, 46, 235)
+local TREE_COL_TIER1 = Color(34, 82, 58, 240)
+local TREE_COL_TIER2 = Color(40, 96, 68, 245)
+local TREE_COL_TIER3 = Color(48, 112, 78, 250)
+local TREE_COL_STAR_CORE = Color(255, 224, 120, 255)
+local TREE_COL_STAR_OFF = Color(128, 136, 148, 155)
+local TREE_COL_LIGHT_OFF = Color(24, 44, 34, 175)
+local TREE_COL_BAR_BG = Color(14, 18, 24, 190)
+local TREE_COL_TEXT = Color(236, 244, 252)
+local TREE_COL_DIM = Color(152, 161, 174)
+local TREE_COL_ACC = Color(148, 194, 224)
 
 function NW.drawSidebarTree(w, h)
     if h < 485 then return end
 
     local t = RealTime and RealTime() or 0
     local sk = NW.skin or {}
-    local ac = sk.accent or Color(148, 194, 224)
-    local active = NW.countActiveFeatures()
+    local ac = sk.accent or TREE_COL_ACC
+    if t - treeCacheT >= 0.25 or t < treeCacheT then
+        treeCacheT = t
+        treeCacheActive = NW.countActiveFeatures()
+    end
+    local active = treeCacheActive
     local masterOn = NW.cvarOn("cl_weapon_master_active")
     local litCount = math.min(#TREE_LIGHTS, active)
 
@@ -215,19 +237,23 @@ function NW.drawSidebarTree(w, h)
     local cardX = 12
     local cardY = h - 62 - cardH - 10
 
-    draw.RoundedBox(sk.r or 4, cardX, cardY, cardW, cardH, Color((sk.row and sk.row.r) or 28, (sk.row and sk.row.g) or 34, (sk.row and sk.row.b) or 44, 155))
+    holidayScratch.r = (sk.row and sk.row.r) or 28
+    holidayScratch.g = (sk.row and sk.row.g) or 34
+    holidayScratch.b = (sk.row and sk.row.b) or 44
+    holidayScratch.a = 155
+    draw.RoundedBox(sk.r or 4, cardX, cardY, cardW, cardH, holidayScratch)
     surface.SetDrawColor((sk.line and sk.line.r) or 50, (sk.line and sk.line.g) or 60, (sk.line and sk.line.b) or 74, 150)
     surface.DrawOutlinedRect(cardX, cardY, cardW, cardH)
 
     local cx = cardX + 34
     local baseY = cardY + cardH - 12
 
-    draw.RoundedBox(1, cx - 3, baseY - 6, 6, 8, Color(98, 68, 46, 235))
+    draw.RoundedBox(1, cx - 3, baseY - 6, 6, 8, TREE_COL_TRUNK)
 
     local tiers = {
-        { y = baseY - 17, h = 12, wTop = 18, wBot = 40, col = Color(34, 82, 58, 240) },
-        { y = baseY - 28, h = 12, wTop = 12, wBot = 30, col = Color(40, 96, 68, 245) },
-        { y = baseY - 39, h = 12, wTop = 4,  wBot = 20, col = Color(48, 112, 78, 250) },
+        { y = baseY - 17, h = 12, wTop = 18, wBot = 40, col = TREE_COL_TIER1 },
+        { y = baseY - 28, h = 12, wTop = 12, wBot = 30, col = TREE_COL_TIER2 },
+        { y = baseY - 39, h = 12, wTop = 4,  wBot = 20, col = TREE_COL_TIER3 },
     }
     for _, tier in ipairs(tiers) do
         for row = 0, tier.h - 1, 2 do
@@ -244,12 +270,13 @@ function NW.drawSidebarTree(w, h)
     local starY = baseY - 44
     if masterOn then
         local sp = 0.72 + 0.28 * math.sin(t * 3.5)
-        draw.RoundedBox(5, cx - 5, starY - 3, 10, 10, Color(255, 214, 96, math.floor(85 * sp)))
-        draw.RoundedBox(2, cx - 3, starY - 1, 6, 6, Color(255, 224, 120, 255))
+        holidayScratch.r, holidayScratch.g, holidayScratch.b, holidayScratch.a = 255, 214, 96, math.floor(85 * sp)
+        draw.RoundedBox(5, cx - 5, starY - 3, 10, 10, holidayScratch)
+        draw.RoundedBox(2, cx - 3, starY - 1, 6, 6, TREE_COL_STAR_CORE)
         surface.SetDrawColor(255, 250, 220, 230)
         surface.DrawRect(cx - 1, starY + 1, 2, 2)
     else
-        draw.RoundedBox(2, cx - 2, starY, 5, 5, Color(128, 136, 148, 155))
+        draw.RoundedBox(2, cx - 2, starY, 5, 5, TREE_COL_STAR_OFF)
     end
 
     for i, pos in ipairs(TREE_LIGHTS) do
@@ -259,22 +286,25 @@ function NW.drawSidebarTree(w, h)
             local r, g, b = pal[1], pal[2], pal[3]
             if i == 1 then r, g, b = ac.r, ac.g, ac.b end
             local pulse = 0.55 + 0.45 * math.sin(t * 3.2 + i * 1.1)
-            draw.RoundedBox(4, lx - 3, ly - 3, 6, 6, Color(r, g, b, math.floor(90 * pulse)))
-            draw.RoundedBox(2, lx - 2, ly - 2, 4, 4, Color(r, g, b, math.floor(175 + 80 * pulse)))
+            holidayScratch.r, holidayScratch.g, holidayScratch.b = r, g, b
+            holidayScratch.a = math.floor(90 * pulse)
+            draw.RoundedBox(4, lx - 3, ly - 3, 6, 6, holidayScratch)
+            holidayScratch.a = math.floor(175 + 80 * pulse)
+            draw.RoundedBox(2, lx - 2, ly - 2, 4, 4, holidayScratch)
         else
-            draw.RoundedBox(2, lx - 1, ly - 1, 3, 3, Color(24, 44, 34, 175))
+            draw.RoundedBox(2, lx - 1, ly - 1, 3, 3, TREE_COL_LIGHT_OFF)
         end
     end
 
     local tx = cardX + 64
     local label = NW.L and NW.L("New Year") or "New Year"
     local activeLabel = (NW.L and NW.L("Active") or "Active") .. ": " .. tostring(active)
-    draw.SimpleText(label, "nw_ui_small", tx, cardY + 20, sk.text or Color(236, 244, 252), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-    draw.SimpleText(activeLabel, "nw_ui_small", tx, cardY + 38, active > 0 and ac or (sk.dim or Color(152, 161, 174)), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.SimpleText(label, "nw_ui_small", tx, cardY + 20, sk.text or TREE_COL_TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    draw.SimpleText(activeLabel, "nw_ui_small", tx, cardY + 38, active > 0 and ac or (sk.dim or TREE_COL_DIM), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 
     local bw = math.max(24, cardW - 74)
     local by = cardY + 52
-    draw.RoundedBox(2, tx, by, bw, 4, Color(14, 18, 24, 190))
+    draw.RoundedBox(2, tx, by, bw, 4, TREE_COL_BAR_BG)
     if litCount > 0 then
         local fill = math.max(4, math.floor(bw * (litCount / #TREE_LIGHTS)))
         draw.RoundedBox(2, tx, by, fill, 4, ac)
@@ -283,9 +313,13 @@ end
 
 function NW.newYearCountdown(now)
     now = now or os.time()
+    if nyCdCacheSec == now and nyCdCacheVal then
+        return nyCdCacheVal
+    end
     local dt = os.date("*t", now)
+    local out
     if dt.month == 1 and dt.day == 1 then
-        return {
+        out = {
             celebrating = true,
             year = dt.year,
             days = 0,
@@ -294,20 +328,23 @@ function NW.newYearCountdown(now)
             secs = 0,
             progress = 1,
         }
+    else
+        local yearStart = os.time({ year = dt.year, month = 1, day = 1, hour = 0, min = 0, sec = 0 })
+        local target = os.time({ year = dt.year + 1, month = 1, day = 1, hour = 0, min = 0, sec = 0 })
+        local diff = math.max(0, target - now)
+        local total = math.max(1, target - yearStart)
+        out = {
+            celebrating = false,
+            year = dt.year + 1,
+            days = math.floor(diff / 86400),
+            hours = math.floor(diff / 3600) % 24,
+            mins = math.floor(diff / 60) % 60,
+            secs = diff % 60,
+            progress = math.Clamp((now - yearStart) / total, 0, 1),
+        }
     end
-    local yearStart = os.time({ year = dt.year, month = 1, day = 1, hour = 0, min = 0, sec = 0 })
-    local target = os.time({ year = dt.year + 1, month = 1, day = 1, hour = 0, min = 0, sec = 0 })
-    local diff = math.max(0, target - now)
-    local total = math.max(1, target - yearStart)
-    return {
-        celebrating = false,
-        year = dt.year + 1,
-        days = math.floor(diff / 86400),
-        hours = math.floor(diff / 3600) % 24,
-        mins = math.floor(diff / 60) % 60,
-        secs = diff % 60,
-        progress = math.Clamp((now - yearStart) / total, 0, 1),
-    }
+    nyCdCacheSec, nyCdCacheVal = now, out
+    return out
 end
 
 local function drawCelebrationFireworks(t, sw, sh)
@@ -551,13 +588,18 @@ hook.Add("Think", "nw_ny_world_fx_think", function()
         end
     end
 
+    local damp = math.max(0, 1 - dt * 1.8)
     for i = #NW.frostBreathPuffs, 1, -1 do
         local p = NW.frostBreathPuffs[i]
         if now - p.born >= p.life then
             table.remove(NW.frostBreathPuffs, i)
         else
-            p.pos = p.pos + p.vel * dt
-            p.vel = p.vel * math.max(0, 1 - dt * 1.8)
+            p.pos.x = p.pos.x + p.vel.x * dt
+            p.pos.y = p.pos.y + p.vel.y * dt
+            p.pos.z = p.pos.z + p.vel.z * dt
+            p.vel.x = p.vel.x * damp
+            p.vel.y = p.vel.y * damp
+            p.vel.z = p.vel.z * damp
         end
     end
 
@@ -577,8 +619,20 @@ hook.Add("Think", "nw_ny_world_fx_think", function()
     end
 end)
 
+hook.Add("PostCleanupMap", "nw_ny_world_fx_reset", function()
+    NW.snowFootprints = {}
+    NW.frostBreathPuffs = {}
+    lastStepPos = nil
+end)
+
 hook.Add("PostDrawTranslucentRenderables", "nw_ny_world_fx_draw", function(depth, sky, sky3d)
-    if depth or sky3d or (NW.isPanic and NW.isPanic()) then return end
+    if depth or sky3d then return end
+    if NW.isPanic and NW.isPanic() then
+        if #NW.snowFootprints > 0 then NW.snowFootprints = {} end
+        if #NW.frostBreathPuffs > 0 then NW.frostBreathPuffs = {} end
+        lastStepPos = nil
+        return
+    end
     local now = RealTime and RealTime() or 0
 
     if #NW.snowFootprints > 0 then
@@ -593,10 +647,13 @@ hook.Add("PostDrawTranslucentRenderables", "nw_ny_world_fx_draw", function(depth
                 elseif cam and cam.Start3D2D then
                     local frac = math.Clamp(1 - age / fp.life, 0, 1)
                     local a = math.floor(155 * (frac ^ 1.3))
+                    fpGlowCol.a = math.floor(a * 0.45)
+                    fpBodyCol.a = a
+                    fpHeelCol.a = math.floor(a * 0.92)
                     cam.Start3D2D(fp.pos, fp.ang, 0.2)
-                        draw.RoundedBox(6, -12, -22, 24, 28, Color(165, 215, 255, math.floor(a * 0.45)))
-                        draw.RoundedBox(5, -10, -20, 20, 24, Color(230, 244, 255, a))
-                        draw.RoundedBox(5, -9, 8, 18, 14, Color(220, 238, 255, math.floor(a * 0.92)))
+                        draw.RoundedBox(6, -12, -22, 24, 28, fpGlowCol)
+                        draw.RoundedBox(5, -10, -20, 20, 24, fpBodyCol)
+                        draw.RoundedBox(5, -9, 8, 18, 14, fpHeelCol)
                         surface.SetMaterial(snow)
                         surface.SetDrawColor(200, 232, 255, math.floor(a * 0.8))
                         surface.DrawTexturedRect(fp.side > 0 and 10 or -22, -8, 12, 12)
@@ -621,9 +678,9 @@ hook.Add("PostDrawTranslucentRenderables", "nw_ny_world_fx_draw", function(depth
                     local t = math.Clamp(age / p.life, 0, 1)
                     local fadeIn = math.min(1, t * 4.5)
                     local fadeOut = (1 - t) ^ 1.5
-                    local a = math.floor(p.alpha * fadeIn * fadeOut)
+                    breathScratchCol.a = math.floor(p.alpha * fadeIn * fadeOut)
                     local sz = p.size0 + (p.size1 - p.size0) * (t ^ 0.75)
-                    render.DrawSprite(p.pos, sz, sz, Color(215, 238, 255, a))
+                    render.DrawSprite(p.pos, sz, sz, breathScratchCol)
                 end
             end
         end
@@ -644,7 +701,7 @@ hook.Add("PostDrawViewModel", "nw_ny_frost_vm", function(vm)
     render.MaterialOverride(mat)
     render.SetColorModulation(0.68, 0.88, 1.0)
     render.SetBlend(shimmer)
-    vm:DrawModel()
+    pcall(vm.DrawModel, vm)
     render.MaterialOverride()
     render.SetColorModulation(1, 1, 1)
     render.SetBlend(1)
@@ -665,7 +722,7 @@ hook.Add("PostDrawPlayerHands", "nw_ny_frost_hands", function(hands)
     render.MaterialOverride(mat)
     render.SetColorModulation(0.72, 0.90, 1.0)
     render.SetBlend(shimmer)
-    hands:DrawModel()
+    pcall(hands.DrawModel, hands)
     render.MaterialOverride()
     render.SetColorModulation(1, 1, 1)
     render.SetBlend(1)

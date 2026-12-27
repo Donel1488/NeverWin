@@ -113,8 +113,10 @@ end
 local HITBOX_BONES = {
     chest   = { "ValveBiped.Bip01_Spine2", "ValveBiped.Bip01_Spine1" },
     stomach = { "ValveBiped.Bip01_Spine1", "ValveBiped.Bip01_Spine" },
+    arms    = { "ValveBiped.Bip01_L_UpperArm", "ValveBiped.Bip01_R_UpperArm" },
+    legs    = { "ValveBiped.Bip01_L_Thigh", "ValveBiped.Bip01_R_Thigh" },
 }
-local HITBOX_FRAC  = { chest = 0.72, stomach = 0.52 }
+local HITBOX_FRAC  = { chest = 0.72, stomach = 0.52, arms = 0.65, legs = 0.30 }
 local HITBOX_SETS = {
     [0] = { "head" }, [1] = { "chest" }, [2] = { "stomach" },
     [3] = { "head", "chest", "stomach" },
@@ -311,6 +313,7 @@ local function canWeaponScope(wep, allowAny)
     return false
 end
 
+local fovDesiredCvar
 local function isPlayerScoped(ply, wep)
     if not IsValid(ply) or not ply:Alive() then return false end
     wep = wep or ply:GetActiveWeapon()
@@ -318,7 +321,8 @@ local function isPlayerScoped(ply, wep)
 
     local baseFov = 90
     if CLIENT then
-        local c = GetConVar("fov_desired")
+        local c = fovDesiredCvar or (GetConVar and GetConVar("fov_desired"))
+        if c and not fovDesiredCvar then fovDesiredCvar = c end
         baseFov = c and c:GetFloat() or 90
         if baseFov < 1 then baseFov = 90 end
     end
@@ -387,9 +391,9 @@ end
 
 function NW.serverAllowed(ply)
     if not IsValid(ply) then return false end
-    local enabled = GetConVar("nw_sv_enabled")
+    local enabled = getCvar("nw_sv_enabled")
     if enabled and not enabled:GetBool() then return false end
-    local mode = accessMode or GetConVar("nw_sv_access")
+    local mode = accessMode or getCvar("nw_sv_access")
     if not mode or mode:GetInt() <= 0 then return false end
     return mode:GetInt() >= 2 or game.SinglePlayer() or ply:IsListenServerHost() or ply:IsAdmin()
 end
@@ -410,7 +414,7 @@ if SERVER then
         return math.Clamp(value, lo, hi)
     end
     net.Receive("weapon_sync_settings", function(length, ply)
-        if length < 135 or not NW.serverAllowed(ply) then return end
+        if length < 136 or not NW.serverAllowed(ply) then return end
         local now = RealTime()
         if now < (nextSync[ply] or 0) then return end
         nextSync[ply] = now + 0.05
@@ -437,7 +441,7 @@ if SERVER then
             impacts         = net.ReadBool(),
             autoknife       = net.ReadBool(),
             knife_range     = math.Clamp(net.ReadUInt(8), 30, 150),
-            kill_fx         = math.Clamp(net.ReadUInt(3), 0, 6),
+            kill_fx         = math.Clamp(net.ReadUInt(4), 0, 11),
             double_tap      = net.ReadBool(),
             rage_bhop       = net.ReadBool(),
             rage_boost      = math.Clamp(net.ReadUInt(6), 1, 50),
@@ -446,7 +450,7 @@ if SERVER then
             backtrack       = net.ReadBool(),
             backtrack_ms    = math.Clamp(net.ReadUInt(8), 50, 200),
         }
-        if length >= 136 then
+        if length >= 137 then
             parsed.force_body = net.ReadBool()
         end
         playerCfg[ply] = parsed
@@ -460,6 +464,10 @@ if SERVER then
 end
 
 local function local_cfg()
+    local btEnabled = cvarOn("cl_nw_backtrack")
+    local btMs = math.Clamp(cvarInt("cl_nw_backtrack_ms", 200), 50, 200)
+    local aimHb = math.Clamp(cvarInt("cl_weapon_aimbot_hitbox"), 0, 4)
+
     return {
         master_active   = cvarOn("cl_weapon_master_active"),
         aimbot_toggle   = cvarOn("cl_weapon_aimbot_toggle"),
@@ -477,20 +485,20 @@ local function local_cfg()
         bullet_tracers  = cvarOn("cl_nw_bullet_tracers") and (not cvarOn("cl_nw_clientside") or cvarInt("cl_nw_bt_mode") ~= 0),
         aimbot_priority = math.Clamp(cvarInt("cl_weapon_aimbot_priority"), 0, 3),
         aimbot_prefer   = math.Clamp(cvarInt("cl_weapon_aimbot_prefer"), 0, 2),
-        aimbot_hitbox   = math.Clamp(cvarInt("cl_weapon_aimbot_hitbox"), 0, 4),
+        aimbot_hitbox   = aimHb,
         miss_log        = ((cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) or (cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_miss"))) and not cvarOn("cl_nw_clientside"),
         nofall          = cvarOn("cl_nw_nofall"),
         impacts         = cvarOn("cl_nw_impacts") and not cvarOn("cl_nw_clientside"),
         autoknife       = cvarOn("cl_nw_autoknife") and not cvarOn("cl_nw_clientside"),
         knife_range     = math.Clamp(cvarInt("cl_nw_autoknife_range", 70), 30, 150),
-        kill_fx         = cvarOn("cl_nw_clientside") and 0 or math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 6),
+        kill_fx         = cvarOn("cl_nw_clientside") and 0 or math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 11),
         double_tap      = cvarOn("cl_weapon_doubletap"),
         rage_bhop       = cvarOn("cl_nw_rage_bhop"),
         rage_boost      = math.Clamp(cvarInt("cl_nw_rage_boost", 8), 1, 50),
         rage_max        = math.Clamp(cvarInt("cl_nw_rage_max", 5000), 700, 20000),
         cs_mode         = cvarOn("cl_nw_clientside"),
-        backtrack       = cvarOn("cl_nw_backtrack"),
-        backtrack_ms    = math.Clamp(cvarInt("cl_nw_backtrack_ms", 200), 50, 200),
+        backtrack       = btEnabled,
+        backtrack_ms    = btMs,
         force_body      = cvarOn("cl_nw_force_body"),
     }
 end
@@ -577,12 +585,22 @@ function NW.clearBacktrackRecords()
     NW.btRecords = {}
 end
 
+function NW.hasBacktrackRecords(ent)
+    if not IsValid(ent) or not NW.btRecords then return false end
+    local rec = NW.btRecords[btRecKey(ent)]
+    return rec ~= nil and rec.ent == ent and #rec > 0
+end
+
+local nextBtCleanup = 0
+
 function NW.recordBacktrack(now)
     now = now or CurTime()
     local active = false
+    local chamsOn = false
     if CLIENT then
+        chamsOn = cvarOn("cl_nw_bt_chams")
         active = cvarOn("cl_weapon_master_active")
-            and (cvarOn("cl_nw_backtrack") or cvarOn("cl_nw_bt_chams"))
+            and (localCfgCached().backtrack or chamsOn)
             and not (NW.isPanic and NW.isPanic())
     elseif SERVER then
         if not (NW.svOff and NW.svOff()) and player and player.GetAll then
@@ -590,7 +608,7 @@ function NW.recordBacktrack(now)
                 if NW.serverAllowed(p) then
                     local c = playerCfg and playerCfg[p]
                     if not c and (game.SinglePlayer() or (p.IsListenServerHost and p:IsListenServerHost())) then
-                        c = local_cfg()
+                        c = localCfgCached()
                     end
                     if c and c.master_active and c.backtrack then
                         active = true
@@ -646,11 +664,8 @@ function NW.recordBacktrack(now)
                         scale   = ent.GetModelScale and ent:GetModelScale() or 1,
                         skin    = ent.GetSkin and ent:GetSkin() or 0,
                         model   = ent.GetModel and ent:GetModel() or "",
-                        poses   = btCapturePoses(ent),
+                        poses   = chamsOn and btCapturePoses(ent) or nil,
                     }
-                    while list[1] and (now - list[1].t) > 0.25 do
-                        table.remove(list, 1)
-                    end
                     while #list > 20 do
                         table.remove(list, 1)
                     end
@@ -659,21 +674,24 @@ function NW.recordBacktrack(now)
         end
     end
 
-    local deadKeys = nil
-    for key, list in pairs(NW.btRecords) do
-        while list[1] and (now - list[1].t) > 0.25 do
-            table.remove(list, 1)
+    if now >= nextBtCleanup then
+        nextBtCleanup = now + 0.05
+        local deadKeys = nil
+        for key, list in pairs(NW.btRecords) do
+            while list[1] and (now - list[1].t) > 0.25 do
+                table.remove(list, 1)
+            end
+            local ent = list.ent
+            local newest = list[#list]
+            if not IsValid(ent) or ent:Health() <= 0 or not newest or (now - newest.t) > 0.30 then
+                if not deadKeys then deadKeys = {} end
+                deadKeys[#deadKeys + 1] = key
+            end
         end
-        local ent = list.ent
-        local newest = list[#list]
-        if not IsValid(ent) or ent:Health() <= 0 or not newest or (now - newest.t) > 0.30 then
-            if not deadKeys then deadKeys = {} end
-            deadKeys[#deadKeys + 1] = key
-        end
-    end
-    if deadKeys then
-        for _, key in ipairs(deadKeys) do
-            NW.btRecords[key] = nil
+        if deadKeys then
+            for _, key in ipairs(deadKeys) do
+                NW.btRecords[key] = nil
+            end
         end
     end
 end
@@ -712,25 +730,33 @@ local function btHitboxPoint(rec, hb)
     return rec.center
 end
 
-function NW.findBestBacktrack(ply, cfg, shootPos, aimVec, ent, hbList, now)
+local btFilter = { nil, nil }
+local btTraceOut = {}
+local btTrace = { start = nil, endpos = nil, filter = btFilter, mask = nil, output = btTraceOut }
+
+function NW.findBestBacktrack(ply, cfg, shootPos, aimVec, ent, hbList, now, maxTraces)
     local recs = NW.getBacktrackRecords(ent, cfg.backtrack_ms or 200, now, 0)
-    if #recs == 0 then return nil end
+    if #recs == 0 then return nil, nil, nil, nil, nil, 0 end
 
     local bestPos, bestAng, bestVis, bestRec, bestHb
     local fovLimit = cfg.fov or 180
+    local tracesUsed = 0
+    btFilter[1] = ply
+    btFilter[2] = ent
+    btTrace.start = shootPos
+    btTrace.mask = MASK_SHOT
     for _, rec in ipairs(recs) do
+        if maxTraces and tracesUsed >= maxTraces then break end
         for _, hb in ipairs(hbList) do
+            if maxTraces and tracesUsed >= maxTraces then break end
             local p = btHitboxPoint(rec, hb)
             if p then
                 local dir = (p - shootPos):GetNormalized()
                 local a = math.deg(math.acos(math.Clamp(aimVec:Dot(dir), -1, 1)))
-                if a <= fovLimit then
-                    local tr = util.TraceLine({
-                        start  = shootPos,
-                        endpos = p,
-                        filter = { ply, ent },
-                        mask   = MASK_SHOT,
-                    })
+                if a <= fovLimit and not (bestVis and a >= bestAng) then
+                    btTrace.endpos = p
+                    tracesUsed = tracesUsed + 1
+                    local tr = util.TraceLine(btTrace) or btTraceOut
                     local v = (not tr.Hit) or (tr.Entity == ent) or ((tr.Fraction or 0) >= 0.96)
                     local better
                     if not bestPos then
@@ -747,10 +773,11 @@ function NW.findBestBacktrack(ply, cfg, shootPos, aimVec, ent, hbList, now)
             end
         end
     end
-    return bestPos, bestAng, bestVis, bestRec, bestHb
+    btFilter[1], btFilter[2] = nil, nil
+    return bestPos, bestAng, bestVis, bestRec, bestHb, tracesUsed
 end
 
-local HB_GROUP_ID = { head = 1, chest = 2, stomach = 3 }
+local HB_GROUP_ID = { head = 1, chest = 2, stomach = 3, arms = 4, legs = 6 }
 
 local function get_aim_target_raw(ply, cfg, aim_override)
     if not cfg.aimbot_toggle then return nil, false, nil end
@@ -758,12 +785,18 @@ local function get_aim_target_raw(ply, cfg, aim_override)
     local shoot_pos = ply:GetShootPos()
     local aim_vec   = aim_override or ((CLIENT and NW.realAng) and NW.realAng:Forward() or ply:GetAimVector())
     local my_team   = ply:Team()
+    local wep       = ply:GetActiveWeapon()
 
     local prio   = cfg.aimbot_priority or 0
     local prefer = cfg.aimbot_prefer or 0
     local hbmode = cfg.aimbot_hitbox or 0
     local forceBody = (CLIENT and cvarOn("cl_nw_force_body")) or cfg.force_body == true
-    local hb_list = forceBody and { "chest", "stomach" } or (HITBOX_SETS[hbmode] or HITBOX_SETS[0])
+    local hb_list
+    if forceBody then
+        hb_list = { "chest", "stomach" }
+    else
+        hb_list = HITBOX_SETS[hbmode] or HITBOX_SETS[0]
+    end
 
     local vis_ent,  vis_pos,  vis_b,  vis_s,  vis_bt, vis_hg
     local hid_ent,  hid_pos,  hid_b,  hid_s,  hid_bt, hid_hg
@@ -786,12 +819,13 @@ local function get_aim_target_raw(ply, cfg, aim_override)
             if a <= cfg.fov then
                 local tr = util.TraceLine({ start = shoot_pos, endpos = p, filter = ply, mask = MASK_SHOT })
                 local v  = tr.Entity == ent or not tr.Hit
+                if not v and not cfg.aim_thru_walls then continue end
                 local hg = HB_GROUP_ID[hb] or 2
                 local dmgTrace = tr
                 if (not v and cfg.aim_thru_walls) or (v and tr.Entity ~= ent) then
                     dmgTrace = { Entity = ent, HitPos = p, HitGroup = hg }
                 end
-                if CLIENT and NW.damageAllows and not NW.damageAllows(ply, ply:GetActiveWeapon(), ent, dmgTrace) then
+                if CLIENT and NW.damageAllows and not NW.damageAllows(ply, wep, ent, dmgTrace) then
                     continue
                 end
                 local better
@@ -807,12 +841,12 @@ local function get_aim_target_raw(ply, cfg, aim_override)
         end
 
         local usedBacktrack = false
-        if cfg.backtrack then
+        if cfg.backtrack and not (check_pos and is_vis and prio ~= 0) then
             local btPos, btAng, btVis, _, btHb = NW.findBestBacktrack(ply, cfg, shoot_pos, aim_vec, ent, hb_list, CurTime())
             if btPos then
                 local hgId = HB_GROUP_ID[btHb] or 3
                 local dmgOk = (not CLIENT or not NW.damageAllows)
-                    or NW.damageAllows(ply, ply:GetActiveWeapon(), ent, { Entity = ent, HitPos = btPos, HitGroup = hgId })
+                    or NW.damageAllows(ply, wep, ent, { Entity = ent, HitPos = btPos, HitGroup = hgId })
                 if dmgOk then
                     local betterBt = (not check_pos)
                         or (btVis and not is_vis)
@@ -852,7 +886,7 @@ local function get_aim_target_raw(ply, cfg, aim_override)
         local predicted = NW.leadPos(ply, vis_ent, vis_pos)
         if predicted ~= vis_pos and aim_vec:Dot((predicted - shoot_pos):GetNormalized()) >= math.cos(math.rad(cfg.fov)) then
             local tr = util.TraceLine({start = shoot_pos, endpos = predicted, filter = ply, mask = MASK_SHOT})
-            if tr.Entity == vis_ent and (not NW.damageAllows or NW.damageAllows(ply, ply:GetActiveWeapon(), vis_ent, tr)) then
+            if tr.Entity == vis_ent and (not NW.damageAllows or NW.damageAllows(ply, wep, vis_ent, tr)) then
                 return predicted, true, vis_ent, false, vis_hg
             end
         end
@@ -888,20 +922,19 @@ local function get_aim_target(ply, cfg, aim_override)
 end
 
 local function isRageBhopAllowed(ply)
+    if SERVER then
+        return NW.rageAllowed and NW.rageAllowed(ply) or false
+    end
     if CLIENT and _G.GetGlobalBool and not _G.GetGlobalBool("nw_sv_active", true) then return false end
-    if ply:GetNWBool("nw_rage_ok", false) then return true end
-    if game.SinglePlayer() or ply:IsListenServerHost() or ply:IsAdmin() or ply:IsSuperAdmin() then return true end
-    return false
+    return ply:GetNWBool("nw_rage_ok", false)
 end
 
 local function getWishDir2D(mv, cmd)
     local yaw = mv:GetMoveAngles().y
     if CLIENT and NW.realAng then yaw = NW.realAng.y end
-    local ang = Angle(0, yaw, 0)
-    local fwd, right = ang:Forward(), ang:Right()
-    fwd.z, right.z = 0, 0
-    fwd:Normalize()
-    right:Normalize()
+    local rad = math.rad(yaw)
+    local fx, fy = math.cos(rad), math.sin(rad)
+    local rx, ry = fy, -fx
 
     local fm, sm = mv:GetForwardSpeed(), mv:GetSideSpeed()
     if CLIENT and NW.realAng then
@@ -910,13 +943,13 @@ local function getWishDir2D(mv, cmd)
         sm = (bit.band(btns, IN_MOVERIGHT) ~= 0 and 1 or 0) - (bit.band(btns, IN_MOVELEFT) ~= 0 and 1 or 0)
     end
 
-    local wx = fwd.x * fm + right.x * sm
-    local wy = fwd.y * fm + right.y * sm
+    local wx = fx * fm + rx * sm
+    local wy = fy * fm + ry * sm
     local wlen = math.sqrt(wx * wx + wy * wy)
     if wlen > 0.001 then
-        return wx / wlen, wy / wlen, true, fwd.x, fwd.y
+        return wx / wlen, wy / wlen, true, fx, fy
     end
-    return fwd.x, fwd.y, false, fwd.x, fwd.y
+    return fx, fy, false, fx, fy
 end
 
 hook.Add("SetupMove", "nw_rage_bhop", function(ply, mv, cmd)
@@ -1013,7 +1046,7 @@ hook.Remove("SetupMove", "nw_double_jump")
 
 NW.local_cfg = local_cfg
 NW.svOff = function()
-    local c = GetConVar("nw_sv_enabled")
+    local c = getCvar("nw_sv_enabled")
     return c ~= nil and not c:GetBool()
 end
 NW.csMode = function() return cvarOn("cl_nw_clientside") end

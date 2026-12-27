@@ -2,7 +2,7 @@ local NW = NW
 local positions = setmetatable({}, { __mode = "k" })
 
 function NW.rememberEspPosition(ent, ply)
-    if NW.cvarInt("cl_nw_esp_history", 30) == 0 then
+    if NW.cvarInt("cl_nw_esp_history", 30) <= 0 then
         positions[ent] = nil
         return
     end
@@ -12,15 +12,28 @@ function NW.rememberEspPosition(ent, ply)
     if previous and now - previous.time < 0.2 then return end
 
     local center, pos = ent:WorldSpaceCenter(), ent:GetPos()
-    positions[ent] = {
-        time = now,
-        player = ply,
-        origin = Vector(pos.x, pos.y, pos.z),
-        head = Vector(center.x, center.y, pos.z + ent:OBBMaxs().z + 2),
-        feet = Vector(center.x, center.y, pos.z + ent:OBBMins().z - 2),
-        isPlayer = ent:IsPlayer(),
-        team = ent:IsPlayer() and ent:Team() or nil,
-    }
+    local maxZ, minZ = ent:OBBMaxs().z, ent:OBBMins().z
+    local isPly = ent:IsPlayer()
+    local tm = isPly and ent:Team() or nil
+    if previous then
+        previous.time = now
+        previous.player = ply
+        previous.origin.x, previous.origin.y, previous.origin.z = pos.x, pos.y, pos.z
+        previous.head.x, previous.head.y, previous.head.z = center.x, center.y, pos.z + maxZ + 2
+        previous.feet.x, previous.feet.y, previous.feet.z = center.x, center.y, pos.z + minZ - 2
+        previous.isPlayer = isPly
+        previous.team = tm
+    else
+        positions[ent] = {
+            time = now,
+            player = ply,
+            origin = Vector(pos.x, pos.y, pos.z),
+            head = Vector(center.x, center.y, pos.z + maxZ + 2),
+            feet = Vector(center.x, center.y, pos.z + minZ - 2),
+            isPlayer = isPly,
+            team = tm,
+        }
+    end
 end
 
 function NW.lastEspPosition(ent, ply)

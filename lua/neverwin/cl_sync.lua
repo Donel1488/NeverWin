@@ -2,7 +2,8 @@ local NW = NW
 local cvarFloat, cvarInt, cvarOn = NW.cvarFloat, NW.cvarInt, NW.cvarOn
 
 local cvar_list = {
-    { name = "cl_weapon_master_active",   type = "bool" }, { name = "cl_weapon_aimbot_toggle",   type = "bool" },
+    { name = "cl_weapon_master_active",   type = "bool" }, { name = "cl_nw_panic",             type = "bool" },
+    { name = "cl_weapon_aimbot_toggle",   type = "bool" },
     { name = "cl_weapon_aimbot_mode",      type = "int"  }, { name = "cl_weapon_aimbot_speed",     type = "float"},
     { name = "cl_weapon_fov",              type = "float"}, { name = "cl_weapon_aim_thru_walls",   type = "bool" },
     { name = "cl_weapon_target_players",   type = "bool" }, { name = "cl_weapon_target_npcs",      type = "bool" },
@@ -57,7 +58,7 @@ local function send_settings()
         net.WriteBool(c.impacts)
         net.WriteBool(c.autoknife)
         net.WriteUInt(c.knife_range, 8)
-        net.WriteUInt(c.kill_fx, 3)
+        net.WriteUInt(c.kill_fx, 4)
         net.WriteBool(c.double_tap)
         net.WriteBool(c.rage_bhop)
         net.WriteUInt(c.rage_boost, 6)
@@ -68,6 +69,8 @@ local function send_settings()
         net.WriteBool(c.force_body == true)
     net.SendToServer()
 end
+
+NW.syncSettingsNow = send_settings
 
 for _, entry in ipairs(cvar_list) do
     cvars.AddChangeCallback(entry.name, function() timer.Create("weapon_sync_debounce", 0.1, 1, send_settings) end, "dg_sc_" .. entry.name)

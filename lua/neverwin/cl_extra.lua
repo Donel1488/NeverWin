@@ -32,12 +32,29 @@ local function refresh(ply)
     for i = #list, n + 1, -1 do list[i] = nil end
 end
 
+local trimCache = {}
+local colDefaultAcc = Color(120, 195, 255)
+local colDefaultBg  = Color(16, 18, 24)
+local colDefaultLn  = Color(45, 50, 62)
+local colDefaultTxt = Color(235, 235, 240)
+local colDefaultDim = Color(150, 156, 168)
+local tmpBrdCol = Color(0, 0, 0, 200)
+local tmpBgCol  = Color(0, 0, 0, 200)
+local tmpTagCol = Color(0, 0, 0, 26)
+
 local function trimName(s, maxPx)
+    if type(s) ~= "string" then s = tostring(s or "") end
+    local ck = s .. "\0" .. math.floor(maxPx)
+    if trimCache[ck] ~= nil then return trimCache[ck] end
     surface.SetFont("nw_specs_row")
     local w = surface.GetTextSize(s) or (#s * 7)
-    if w <= maxPx then return s end
-    if NW.utf8Head then
-        local lo, hi, best = 1, (utf8.len(s) or #s), ""
+    if w <= maxPx then
+        trimCache[ck] = s
+        return s
+    end
+    local ulen = utf8 and utf8.len(s) or nil
+    if NW.utf8Head and ulen then
+        local lo, hi, best = 1, ulen, ""
         while lo <= hi do
             local mid = math.floor((lo + hi) * 0.5)
             local cand = NW.utf8Head(s, mid)
@@ -48,9 +65,25 @@ local function trimName(s, maxPx)
                 hi = mid - 1
             end
         end
-        return best ~= "" and best or s
+        if best ~= "" then
+            trimCache[ck] = best
+            return best
+        end
     end
-    return string.sub(s, 1, 18) .. "..."
+    local lo, hi, best = 1, #s, ""
+    while lo <= hi do
+        local mid = math.floor((lo + hi) * 0.5)
+        local cand = string.sub(s, 1, mid) .. "..."
+        if (surface.GetTextSize(cand) or 999) <= maxPx then
+            best = cand
+            lo = mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+    local res = best ~= "" and best or string.sub(s, 1, math.max(1, math.min(#s, 6)))
+    trimCache[ck] = res
+    return res
 end
 
 hook.Add("HUDPaint", "nw_spectator_list", function()
@@ -69,11 +102,11 @@ hook.Add("HUDPaint", "nw_spectator_list", function()
     if n == 0 and not menuOpen then return end
 
     local sk = NW.skin or {}
-    local acc = sk.accent or Color(120, 195, 255)
-    local bgc = sk.bg or Color(16, 18, 24)
-    local lnc = sk.line or Color(45, 50, 62)
-    local txtc = sk.text or Color(235, 235, 240)
-    local dimc = sk.dim or Color(150, 156, 168)
+    local acc = sk.accent or colDefaultAcc
+    local bgc = sk.bg or colDefaultBg
+    local lnc = sk.line or colDefaultLn
+    local txtc = sk.text or colDefaultTxt
+    local dimc = sk.dim or colDefaultDim
 
     local title = NW.L("Spectators") .. " (" .. n .. ")"
     surface.SetFont("nw_specs_title")
@@ -98,9 +131,14 @@ hook.Add("HUDPaint", "nw_spectator_list", function()
     local rad = math.min(sk.r or 6, 8)
     local alpha = math.Clamp(cvarInt("cl_nw_specs_alpha", 80), 0, 100) / 100 * 240
 
-    local brd = st.drag and Color(acc.r, acc.g, acc.b, 200) or Color(lnc.r, lnc.g, lnc.b, math.floor(alpha * 0.9))
-    draw.RoundedBox(rad + 1, x - 1, y - 1, w + 2, h + 2, brd)
-    draw.RoundedBox(rad, x, y, w, h, Color(bgc.r, bgc.g, bgc.b, alpha))
+    tmpBrdCol.r = st.drag and acc.r or lnc.r
+    tmpBrdCol.g = st.drag and acc.g or lnc.g
+    tmpBrdCol.b = st.drag and acc.b or lnc.b
+    tmpBrdCol.a = st.drag and 200 or math.floor(alpha * 0.9)
+    tmpBgCol.r, tmpBgCol.g, tmpBgCol.b, tmpBgCol.a = bgc.r, bgc.g, bgc.b, alpha
+    tmpTagCol.r, tmpTagCol.g, tmpTagCol.b = acc.r, acc.g, acc.b
+    draw.RoundedBox(rad + 1, x - 1, y - 1, w + 2, h + 2, tmpBrdCol)
+    draw.RoundedBox(rad, x, y, w, h, tmpBgCol)
     surface.SetDrawColor(acc.r, acc.g, acc.b, 210)
     surface.DrawRect(x + 10, y + 2, w - 20, 2)
 
@@ -121,7 +159,7 @@ hook.Add("HUDPaint", "nw_spectator_list", function()
         local dispName = trimName(e.name, maxNameW)
 
         draw.SimpleText(dispName, "nw_specs_row", x + 10, ry + 2, txtc, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-        draw.RoundedBox(4, x + w - tagW - 8, ry + 1, tagW, 16, Color(acc.r, acc.g, acc.b, 26))
+        draw.RoundedBox(4, x + w - tagW - 8, ry + 1, tagW, 16, tmpTagCol)
         draw.SimpleText(e.mode, "nw_specs_row", x + w - 13, ry + 2, acc, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
     end
 end)

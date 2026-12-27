@@ -9,10 +9,24 @@ local engineDamage = {
     weapon_shotgun = "sk_plr_dmg_buckshot",
 }
 
-local npcDamageGroups = {
-    [1] = "head", [2] = "chest", [3] = "stomach",
-    [4] = "arm", [5] = "arm", [6] = "leg", [7] = "leg",
+local npcDamageCvarNames = {
+    [1] = "sk_npc_head", [2] = "sk_npc_chest", [3] = "sk_npc_stomach",
+    [4] = "sk_npc_arm", [5] = "sk_npc_arm", [6] = "sk_npc_leg", [7] = "sk_npc_leg",
 }
+local dmgCvarCache = {}
+local function cachedCvar(name)
+    if not name or not GetConVar then return nil end
+    local cv = dmgCvarCache[name]
+    if cv == nil then
+        cv = GetConVar(name) or false
+        dmgCvarCache[name] = cv
+    end
+    return cv or nil
+end
+
+local DMG_COL_READY = Color(72, 199, 142)
+local DMG_COL_WAIT = Color(235, 160, 80)
+local DMG_COL_BG = Color(0, 0, 0, 220)
 
 local function positive(value)
     return type(value) == "number" and value > 0 and value < math.huge
@@ -45,7 +59,7 @@ function NW.estimateDamage(ply, weapon, target, trace)
 
     if not damage then
         local skill = engineDamage[weapon:GetClass()]
-        local cvar = skill and GetConVar(skill)
+        local cvar = cachedCvar(skill)
         if cvar then damage = cvar:GetFloat() end
     end
 
@@ -71,8 +85,7 @@ function NW.estimateDamage(ply, weapon, target, trace)
             damage = damage - math.min(damage * 0.8, armor * 2)
         end
     else
-        local name = npcDamageGroups[group]
-        local cvar = name and GetConVar("sk_npc_" .. name)
+        local cvar = cachedCvar(npcDamageCvarNames[group])
         if cvar then damage = damage * math.max(0, cvar:GetFloat()) end
     end
     return damage
@@ -115,7 +128,7 @@ function NW.drawCenterDamage(ply, drawRow)
     local value = state.value and string.format("~%.0f", state.value) or "?"
     local status = NW.L(state.passed and "READY" or "WAIT")
     local prefix = state.override and "DMG OVR " or "DMG "
-    local color = state.passed and Color(72, 199, 142) or Color(235, 160, 80)
+    local color = state.passed and DMG_COL_READY or DMG_COL_WAIT
     drawRow(prefix .. value .. " / " .. state.minimum .. " | " .. status,
-        "nw_damage_font", color, Color(0, 0, 0, 220), 90)
+        "nw_damage_font", color, DMG_COL_BG, 90)
 end

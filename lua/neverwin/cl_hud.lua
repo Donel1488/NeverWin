@@ -6,12 +6,18 @@ local avatarPanel, avatarPly = nil, nil
 local avatarPts, avatarPtsX, avatarPtsY, avatarPtsS = nil, nil, nil, nil
 local wmNickCache = { raw = nil, limit = nil, text = "" }
 
-function NW.hideAvatars()
+local function hideWatermarkAvatar()
     if IsValid(avatarPanel) then
         avatarPanel:Remove()
         avatarPanel = nil
     end
     avatarPly = nil
+end
+
+local prevHideAvatars = NW.hideAvatars
+function NW.hideAvatars()
+    hideWatermarkAvatar()
+    if prevHideAvatars then prevHideAvatars() end
 end
 
 local function drawAvatar(ply, x, y, size)
@@ -57,14 +63,14 @@ local function drawAvatar(ply, x, y, size)
     render.SetStencilZFailOperation(STENCILOPERATION_KEEP)
 
     avatarPanel:SetPos(x, y)
-    avatarPanel:PaintManual()
+    pcall(avatarPanel.PaintManual, avatarPanel)
 
     render.SetStencilEnable(false)
 end
 
 hook.Add("HUDPaint", "nw_watermark", function()
     if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_nw_watermark") then
-        NW.hideAvatars()
+        hideWatermarkAvatar()
         return
     end
     local ply = LocalPlayer()
@@ -79,7 +85,7 @@ hook.Add("HUDPaint", "nw_watermark", function()
 
     local showName = cvarOn("cl_nw_watermark_name")
     if not showName and IsValid(avatarPanel) then
-        NW.hideAvatars()
+        hideWatermarkAvatar()
     end
 
     local items = {}
@@ -90,7 +96,7 @@ hook.Add("HUDPaint", "nw_watermark", function()
     local show_logo = cvarOn("cl_nw_watermark_logo")
     local brandParts = {}
     if cvarOn("cl_nw_watermark_brand") then brandParts[#brandParts + 1] = "neverwin" end
-    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.6") end
+    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.7") end
     local brand = table.concat(brandParts, "  /  ")
     if #items == 0 and not show_logo and brand == "" then return end
 
@@ -113,11 +119,19 @@ hook.Add("HUDPaint", "nw_watermark", function()
             if wmNickCache.raw == name and wmNickCache.limit == limit then
                 it.text = wmNickCache.text
             else
-                local chars = utf8.len(name) or 0
+                local chars = utf8.len(name)
                 local out = name
-                while surface.GetTextSize(out) > limit and chars > 0 do
-                    chars = chars - 1
-                    out = string.sub(name, 1, (utf8.offset(name, chars + 1) or (#name + 1)) - 1) .. "…"
+                if chars then
+                    while surface.GetTextSize(out) > limit and chars > 0 do
+                        chars = chars - 1
+                        out = string.sub(name, 1, (utf8.offset(name, chars + 1) or (#name + 1)) - 1) .. "…"
+                    end
+                else
+                    local b = #name
+                    while surface.GetTextSize(out) > limit and b > 1 do
+                        b = b - 1
+                        out = string.sub(name, 1, b) .. "..."
+                    end
                 end
                 wmNickCache.raw, wmNickCache.limit, wmNickCache.text = name, limit, out
                 it.text = out
@@ -501,6 +515,17 @@ do
         draw.RoundedBox(2, cx - 3, cy - 6, 6, 12, col)
     end
 
+    local centerX, centerY, nextY = 0, 0, 0
+    local function drawIndRow(text, font, color, outline, offset)
+        local y = math.max(centerY + offset, nextY)
+        draw.SimpleTextOutlined(text, font, centerX, y, color, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, outline)
+        surface.SetFont(font)
+        local _, height = surface.GetTextSize(text)
+        nextY = y + height + 4
+    end
+    local PILL_MODES = { [0] = "SILENT", [1] = "LEGIT", [2] = "MAGIC" }
+    local IND_MODES  = { [0] = "SILENT", [1] = "NORMAL", [2] = "MAGIC" }
+
     hook.Remove("HUDPaint", "weapon_bhop_speedometer")
     hook.Remove("HUDPaint", "nw_hitchance_indicator")
     hook.Remove("HUDPaint", "nw_damage_indicator")
@@ -518,15 +543,9 @@ do
             return
         end
 
-        local centerX, centerY = ScrW() / 2, ScrH() / 2
-        local nextY = -math.huge
-        local function drawRow(text, font, color, outline, offset)
-            local y = math.max(centerY + offset, nextY)
-            draw.SimpleTextOutlined(text, font, centerX, y, color, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, outline)
-            surface.SetFont(font)
-            local _, height = surface.GetTextSize(text)
-            nextY = y + height + 4
-        end
+        centerX, centerY = ScrW() / 2, ScrH() / 2
+        nextY = -math.huge
+        local drawRow = drawIndRow
 
         if NW.drawCenterSpeedometer then NW.drawCenterSpeedometer(ply, drawRow) end
         if NW.drawCenterHitChance then NW.drawCenterHitChance(ply, drawRow) end
@@ -589,7 +608,7 @@ do
                 items[#items + 1] = { icon = "peek", text = "PEEK", col = PILL_ICE }
             end
             if aim_on then
-                local mode = ({ [0] = "SILENT", [1] = "LEGIT", [2] = "MAGIC" })[cvarInt("cl_weapon_aimbot_mode", 0)] or "SILENT"
+                local mode = PILL_MODES[cvarInt("cl_weapon_aimbot_mode", 0)] or "SILENT"
                 local col = cache.name and (cache.vis and PILL_GRN or PILL_YLW) or PILL_WHT
                 items[#items + 1] = { icon = "aim", text = mode, col = col }
                 if cvarOn("cl_nw_ind_target") and cache.name then
@@ -639,7 +658,7 @@ do
         local rows = {}
 
         if aim_on then
-            local mode = ({ [0] = "SILENT", [1] = "NORMAL", [2] = "MAGIC" })[cvarInt("cl_weapon_aimbot_mode", 0)] or "SILENT"
+            local mode = IND_MODES[cvarInt("cl_weapon_aimbot_mode", 0)] or "SILENT"
             local hb   = HITBOX_NAMES[cvarInt("cl_weapon_aimbot_hitbox", 0)] or "HEAD"
             rows[#rows + 1] = { "AIM " .. mode .. " - " .. hb, cache.name and (cache.vis and GREEN or ORANGE) or acc }
             if cvarOn("cl_nw_ind_target") and cache.name then
@@ -799,6 +818,17 @@ function NW.triggerHitFlash(kill, head, dmg, preview)
     return true
 end
 
+local hfColCustom = Color(115, 195, 255)
+local hfColKill   = Color(255, 68, 92)
+local hfColHead   = Color(255, 208, 72)
+local hfColDef    = Color(115, 195, 255)
+local hfStateObj  = {}
+local hfColorMod  = {
+    ["$pp_colour_addr"] = 0, ["$pp_colour_addg"] = 0, ["$pp_colour_addb"] = 0,
+    ["$pp_colour_brightness"] = 0, ["$pp_colour_contrast"] = 1, ["$pp_colour_colour"] = 1,
+    ["$pp_colour_mulr"] = 0, ["$pp_colour_mulg"] = 0, ["$pp_colour_mulb"] = 0,
+}
+
 local function hitFlashState()
     local f = hitFlash
     if not f or not f.t then return nil end
@@ -821,26 +851,28 @@ local function hitFlashState()
 
     local col
     if cvarOn("cl_nw_hitflash_custom") then
-        col = Color(cvarInt("cl_nw_hitflash_r", 115), cvarInt("cl_nw_hitflash_g", 195), cvarInt("cl_nw_hitflash_b", 255))
+        hfColCustom.r = cvarInt("cl_nw_hitflash_r", 115)
+        hfColCustom.g = cvarInt("cl_nw_hitflash_g", 195)
+        hfColCustom.b = cvarInt("cl_nw_hitflash_b", 255)
+        col = hfColCustom
     elseif f.kill then
-        col = Color(255, 68, 92)
+        col = hfColKill
     elseif f.head then
-        col = Color(255, 208, 72)
+        col = hfColHead
     else
-        col = (NW.skin and NW.skin.accent) or Color(115, 195, 255)
+        col = (NW.skin and NW.skin.accent) or hfColDef
     end
 
-    return {
-        col     = col,
-        k       = k,
-        age     = age,
-        life    = life,
-        power   = power,
-        style   = math.Clamp(cvarInt("cl_nw_hitflash_style", 1), 0, 2),
-        kill    = f.kill,
-        head    = f.head,
-        preview = f.preview,
-    }
+    hfStateObj.col     = col
+    hfStateObj.k       = k
+    hfStateObj.age     = age
+    hfStateObj.life    = life
+    hfStateObj.power   = power
+    hfStateObj.style   = math.Clamp(cvarInt("cl_nw_hitflash_style", 1), 0, 2)
+    hfStateObj.kill    = f.kill
+    hfStateObj.head    = f.head
+    hfStateObj.preview = f.preview
+    return hfStateObj
 end
 
 function NW.hitFlashFovOffset()
@@ -947,17 +979,13 @@ hook.Add("RenderScreenspaceEffects", "nw_hitflash_bloom", function()
 
     local col = st.col
     if DrawColorModify then
-        DrawColorModify({
-            ["$pp_colour_addr"]       = (col.r / 255) * 0.045 * st.k,
-            ["$pp_colour_addg"]       = (col.g / 255) * 0.045 * st.k,
-            ["$pp_colour_addb"]       = (col.b / 255) * 0.045 * st.k,
-            ["$pp_colour_brightness"] = 0.05 * st.k,
-            ["$pp_colour_contrast"]   = 1 + 0.10 * st.k,
-            ["$pp_colour_colour"]     = 1 + 0.28 * st.k,
-            ["$pp_colour_mulr"]       = 0,
-            ["$pp_colour_mulg"]       = 0,
-            ["$pp_colour_mulb"]       = 0,
-        })
+        hfColorMod["$pp_colour_addr"]       = (col.r / 255) * 0.045 * st.k
+        hfColorMod["$pp_colour_addg"]       = (col.g / 255) * 0.045 * st.k
+        hfColorMod["$pp_colour_addb"]       = (col.b / 255) * 0.045 * st.k
+        hfColorMod["$pp_colour_brightness"] = 0.05 * st.k
+        hfColorMod["$pp_colour_contrast"]   = 1 + 0.10 * st.k
+        hfColorMod["$pp_colour_colour"]     = 1 + 0.28 * st.k
+        DrawColorModify(hfColorMod)
     end
     if DrawBloom then
         DrawBloom(0.55, 1.35 * st.k, 7, 7, 2, 1.2, col.r / 255, col.g / 255, col.b / 255)
@@ -1389,17 +1417,33 @@ function NW.previewHurtArrows()
     return true
 end
 
+local hvA, hvB, hvC, hvD = { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }, { x = 0, y = 0 }
+local hTriCW1 = { hvA, hvB, hvC }
+local hTriCW2 = { hvA, hvC, hvB }
+local hTriQ2A = { hvA, hvC, hvD }
+local hTriQ2B = { hvA, hvD, hvC }
+local hurtNumCol = Color(255, 70, 70, 255)
+local hurtOutCol = Color(0, 0, 0, 220)
+
 local function drawTriCW(a, b, c)
     if (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) < 0 then
-        surface.DrawPoly({ a, c, b })
+        hTriCW2[1], hTriCW2[2], hTriCW2[3] = a, c, b
+        surface.DrawPoly(hTriCW2)
     else
-        surface.DrawPoly({ a, b, c })
+        hTriCW1[1], hTriCW1[2], hTriCW1[3] = a, b, c
+        surface.DrawPoly(hTriCW1)
     end
 end
 
 local function drawQuadCW(a, b, c, d)
     drawTriCW(a, b, c)
-    drawTriCW(a, c, d)
+    if (c.x - a.x) * (d.y - a.y) - (c.y - a.y) * (d.x - a.x) < 0 then
+        hTriQ2B[1], hTriQ2B[2], hTriQ2B[3] = a, d, c
+        surface.DrawPoly(hTriQ2B)
+    else
+        hTriQ2A[1], hTriQ2A[2], hTriQ2A[3] = a, c, d
+        surface.DrawPoly(hTriQ2A)
+    end
 end
 
 local function drawHurtArc(cx, cy, baseTheta, rMid, halfSpan, thick, r, g, b, a, doGlow)
@@ -1420,12 +1464,11 @@ local function drawHurtArc(cx, cy, baseTheta, rMid, halfSpan, thick, r, g, b, a,
             local c1, s1 = math.cos(th1), math.sin(th1)
             local inR0, outR0 = rMid - ht0, rMid + ht0
             local inR1, outR1 = rMid - ht1, rMid + ht1
-            drawQuadCW(
-                { x = cx + c0 * outR0, y = cy + s0 * outR0 },
-                { x = cx + c1 * outR1, y = cy + s1 * outR1 },
-                { x = cx + c1 * inR1,  y = cy + s1 * inR1 },
-                { x = cx + c0 * inR0,  y = cy + s0 * inR0 }
-            )
+            hvA.x, hvA.y = cx + c0 * outR0, cy + s0 * outR0
+            hvB.x, hvB.y = cx + c1 * outR1, cy + s1 * outR1
+            hvC.x, hvC.y = cx + c1 * inR1,  cy + s1 * inR1
+            hvD.x, hvD.y = cx + c0 * inR0,  cy + s0 * inR0
+            drawQuadCW(hvA, hvB, hvC, hvD)
         end
     end
 
@@ -1445,13 +1488,13 @@ local function drawHurtChevron(cx, cy, dx, dy, px, py, rBase, chevLen, wingW, r,
         local bX, bY = cx + dx * rBase, cy + dy * rBase
         local len = chevLen * sc + pad
         local ww = wingW * sc + pad
-        local tip   = { x = bX + dx * (len + pad * 0.4), y = bY + dy * (len + pad * 0.4) }
-        local notch = { x = bX + dx * (chevLen * 0.24 - pad * 0.5), y = bY + dy * (chevLen * 0.24 - pad * 0.5) }
-        local lWing = { x = bX + px * ww - dx * (chevLen * 0.18 + pad * 0.4), y = bY + py * ww - dy * (chevLen * 0.18 + pad * 0.4) }
-        local rWing = { x = bX - px * ww - dx * (chevLen * 0.18 + pad * 0.4), y = bY - py * ww - dy * (chevLen * 0.18 + pad * 0.4) }
+        hvA.x, hvA.y = bX + dx * (len + pad * 0.4), bY + dy * (len + pad * 0.4)
+        hvB.x, hvB.y = bX + dx * (chevLen * 0.24 - pad * 0.5), bY + dy * (chevLen * 0.24 - pad * 0.5)
+        hvC.x, hvC.y = bX + px * ww - dx * (chevLen * 0.18 + pad * 0.4), bY + py * ww - dy * (chevLen * 0.18 + pad * 0.4)
+        hvD.x, hvD.y = bX - px * ww - dx * (chevLen * 0.18 + pad * 0.4), bY - py * ww - dy * (chevLen * 0.18 + pad * 0.4)
         surface.SetDrawColor(sr, sg, sb, sa)
-        drawTriCW(tip, lWing, notch)
-        drawTriCW(tip, notch, rWing)
+        drawTriCW(hvA, hvC, hvB)
+        drawTriCW(hvA, hvB, hvD)
     end
 
     if doGlow then
@@ -1465,11 +1508,16 @@ end
 
 hook.Add("HUDPaint", "nw_hurt_arrows_draw", function()
     local l = hurtArrows
-    if #l == 0 or (NW.isPanic and NW.isPanic()) then return end
+    if #l == 0 then return end
+    if NW.isPanic and NW.isPanic() then
+        for i = #l, 1, -1 do l[i] = nil end
+        return
+    end
 
     local now, life = CurTime(), math.max(cvarFloat("cl_nw_hurt_time", 2.5), 0.3)
     for i = #l, 1, -1 do
-        if now - l[i].born > life then table.remove(l, i) end
+        local age = now - l[i].born
+        if age < -2 or age > life then table.remove(l, i) end
     end
     if #l == 0 then return end
 
@@ -1523,8 +1571,10 @@ hook.Add("HUDPaint", "nw_hurt_arrows_draw", function()
 
                 if showDmg and (h.dmg or 0) > 0 then
                     local txt = "-" .. tostring(h.dmg) .. (h.head and "!" or "")
+                    hurtNumCol.r, hurtNumCol.g, hurtNumCol.b, hurtNumCol.a = rCol, gCol, bCol, a
+                    hurtOutCol.a = math.Round(a * 0.85)
                     draw.SimpleTextOutlined(txt, "nw_evlog_tag", cx + dx * (rCur - 16), cy + dy * (rCur - 16),
-                        Color(rCol, gCol, bCol, a), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, Color(0, 0, 0, math.Round(a * 0.85)))
+                        hurtNumCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, hurtOutCol)
                 end
             end
         end
@@ -1567,8 +1617,9 @@ local function hitlogSegs(e)
 end
 
 hook.Add("Think", "nw_hitlog_chat", function()
-    if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_weapon_master_active") then return end
-    if #hitlogRows == 0 or cvarInt("cl_nw_hitlog_out", 0) == 0 then return end
+    if #hitlogRows == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hitlog")) then return end
+    if cvarInt("cl_nw_hitlog_out", 0) == 0 then return end
     local now = CurTime()
     local acc = (NW.skin and NW.skin.accent) or Color(100, 195, 255)
     for _, e in ipairs(hitlogRows) do
@@ -1584,11 +1635,23 @@ hook.Add("Think", "nw_hitlog_chat", function()
     end
 end)
 
+hook.Add("PostCleanupMap", "nw_hud_logs_cleanup", function()
+    for i = #hitlogRows, 1, -1 do hitlogRows[i] = nil end
+    if NW.eventLogRows then
+        for i = #NW.eventLogRows, 1, -1 do NW.eventLogRows[i] = nil end
+    end
+    for i = #hurtArrows, 1, -1 do hurtArrows[i] = nil end
+end)
+
 hook.Add("HUDPaint", "nw_hitlog_draw", function()
-    if #hitlogRows == 0 or (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hitlog")) then return end
+    if #hitlogRows == 0 then return end
+    if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_hitlog")) then
+        for i = #hitlogRows, 1, -1 do hitlogRows[i] = nil end
+        return
+    end
 
     local now, life = CurTime(), cvarFloat("cl_nw_hitlog_time", 4)
-    while hitlogRows[1] and now - hitlogRows[1].born > life do table.remove(hitlogRows, 1) end
+    while hitlogRows[1] and ((now - hitlogRows[1].born) > life or (now - hitlogRows[1].born) < -2) do table.remove(hitlogRows, 1) end
     if cvarInt("cl_nw_hitlog_out", 0) == 1 then return end
 
     surface.SetFont("nw_hitlog_font")
@@ -1622,6 +1685,9 @@ hook.Add("HUDPaint", "nw_evlog_draw", function()
     if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_nw_evlog") then
         evlogDrag.drag = nil
         evlogDrag.was = false
+        if NW.eventLogRows and #NW.eventLogRows > 0 then
+            for i = #NW.eventLogRows, 1, -1 do NW.eventLogRows[i] = nil end
+        end
         return
     end
 
@@ -1640,7 +1706,7 @@ hook.Add("HUDPaint", "nw_evlog_draw", function()
 
     local now = CurTime()
     local life = math.Clamp(cvarFloat("cl_nw_evlog_time", 4.5), 1, 15)
-    while rows[1] and (now - rows[1].born) > life do
+    while rows[1] and ((now - rows[1].born) > life or (now - rows[1].born) < -2) do
         table.remove(rows, 1)
     end
     local maxRows = math.Clamp(cvarInt("cl_nw_evlog_max", 7), 1, 15)
@@ -1711,14 +1777,20 @@ hook.Add("HUDPaint", "nw_evlog_draw", function()
             maxBoxW = math.max(anchorW, 8 + tagW + 8 + lblW + 10)
         elseif surface and surface.SetFont then
             for _, ev in ipairs(rows) do
-                surface.SetFont("nw_evlog_tag")
-                local tagW = math.max(30, surface.GetTextSize(ev.tag) + 10)
-                surface.SetFont("nw_evlog_font")
-                local segW = 0
-                for _, s in ipairs(ev.segs) do
-                    segW = segW + surface.GetTextSize(s[1])
+                if not ev.tagW and surface and surface.SetFont then
+                    surface.SetFont("nw_evlog_tag")
+                    ev.tagW = math.max(30, surface.GetTextSize(ev.tag) + 10)
                 end
-                maxBoxW = math.max(maxBoxW, 8 + tagW + 8 + segW + 10)
+                if not ev.segW and surface and surface.SetFont then
+                    surface.SetFont("nw_evlog_font")
+                    local swSum = 0
+                    for _, s in ipairs(ev.segs) do
+                        s.w = s.w or surface.GetTextSize(s[1])
+                        swSum = swSum + s.w
+                    end
+                    ev.segW = swSum
+                end
+                maxBoxW = math.max(maxBoxW, 8 + (ev.tagW or 30) + 8 + (ev.segW or 0) + 10)
             end
         end
 
@@ -1812,14 +1884,20 @@ hook.Add("HUDPaint", "nw_evlog_draw", function()
         local fadeOut = math.Clamp((life - age) / 0.40, 0, 1)
         local a = math.Round(255 * fadeIn * fadeOut)
         if a > 2 then
-            surface.SetFont("nw_evlog_tag")
-            local tagW = math.max(30, surface.GetTextSize(ev.tag) + 10)
-            surface.SetFont("nw_evlog_font")
-            local segW = 0
-            for _, s in ipairs(ev.segs) do
-                s.w = surface.GetTextSize(s[1])
-                segW = segW + s.w
+            if not ev.tagW then
+                surface.SetFont("nw_evlog_tag")
+                ev.tagW = math.max(30, surface.GetTextSize(ev.tag) + 10)
             end
+            if not ev.segW then
+                surface.SetFont("nw_evlog_font")
+                local swSum = 0
+                for _, s in ipairs(ev.segs) do
+                    s.w = s.w or surface.GetTextSize(s[1])
+                    swSum = swSum + s.w
+                end
+                ev.segW = swSum
+            end
+            local tagW, segW = ev.tagW, ev.segW
 
             local padL, padR, gapTag = 8, 10, 8
             local boxW = padL + tagW + gapTag + segW + padR
@@ -1865,3 +1943,127 @@ hook.Add("HUDPaint", "nw_evlog_draw", function()
         end
     end
 end)
+
+if surface and surface.CreateFont then
+    surface.CreateFont("nw_startup_title", { font = "Roboto", size = 13, weight = 700, antialias = true, extended = true })
+    surface.CreateFont("nw_startup_sub",   { font = "Roboto", size = 12, weight = 500, antialias = true, extended = true })
+end
+
+local startupState = { active = false, born = 0, duration = 2.7, shown = false }
+local spBgCol    = Color(13, 17, 28, 235)
+local spBrCol    = Color(18, 158, 255, 190)
+local spGlowCol  = Color(18, 158, 255, 55)
+local spTitleCol = Color(242, 246, 255, 255)
+local spSubCol   = Color(154, 168, 199, 255)
+local spBarCol   = Color(18, 158, 255, 255)
+local spLogoCol  = Color(255, 255, 255, 255)
+
+local function menuBindKeyLabel()
+    local code = cvarInt("cl_nw_bind_menu", KEY_INSERT or 72)
+    if input and input.GetKeyName and code and code > 0 then
+        local kn = input.GetKeyName(code)
+        if type(kn) == "string" and kn ~= "" then return string.upper(kn) end
+    end
+    return "INSERT"
+end
+
+function NW.triggerStartupAnim(force)
+    if NW.isPanic and NW.isPanic() then return false end
+    if not force and not cvarOn("cl_nw_startup_anim") then return false end
+    startupState.active = true
+    startupState.born = (RealTime and RealTime()) or (CurTime and CurTime()) or 0
+    return true
+end
+
+local function autoShowStartup()
+    if startupState.shown then return end
+    startupState.shown = true
+    if timer and timer.Simple then
+        timer.Simple(0.9, function()
+            if cvarOn("cl_nw_startup_anim") then NW.triggerStartupAnim(false) end
+        end)
+    end
+end
+
+if hook and hook.Add then
+    hook.Add("InitPostEntity", "nw_startup_join", autoShowStartup)
+    if IsValid and LocalPlayer and IsValid(LocalPlayer()) then autoShowStartup() end
+
+    hook.Add("HUDPaint", "nw_startup_top_pill", function()
+        if not startupState.active then return end
+        if NW.isPanic and NW.isPanic() then
+            startupState.active = false
+            return
+        end
+
+        local now = (RealTime and RealTime()) or (CurTime and CurTime()) or 0
+        local t = now - startupState.born
+        if t < -0.5 or t >= startupState.duration then
+            startupState.active = false
+            return
+        end
+        t = math.max(0, t)
+
+        local enterT = math.Clamp(t / 0.42, 0, 1)
+        local enter = 1 - (1 - enterT) ^ 3
+        local dockRaw = (t > 2.10) and math.Clamp((t - 2.10) / 0.60, 0, 1) or 0
+        local dockT = dockRaw < 0.5 and (4 * dockRaw ^ 3) or (1 - ((-2 * dockRaw + 2) ^ 3) * 0.5)
+        local alphaFrac = (t <= 2.35) and enter or (1 - math.Clamp((t - 2.35) / 0.35, 0, 1))
+        local a = math.Round(255 * alphaFrac)
+        if a <= 1 then return end
+
+        local titleTxt = "NEVERWIN " .. tostring(NW_VERSION or "2.7") .. "  ·  " .. (NW.L and NW.L("LOADED") or "LOADED")
+        local subFmt = NW.L and NW.L("Press [%s] to open menu") or "Press [%s] to open menu"
+        local subTxt = string.format(subFmt, menuBindKeyLabel())
+
+        surface.SetFont("nw_startup_title")
+        local tw1 = surface.GetTextSize(titleTxt) or 140
+        surface.SetFont("nw_startup_sub")
+        local tw2 = surface.GetTextSize(subTxt) or 180
+
+        local scrW = ScrW and ScrW() or 1280
+        local pillW = math.min(math.max(296, math.max(tw1, tw2) + 64), math.max(260, scrW - 24))
+        local pillH = 44
+        local targetX = (cvarInt("cl_nw_watermark_pos", 0) == 1) and 14 or (scrW - pillW - 14)
+        local px = math.Round((scrW - pillW) * 0.5 + (targetX - (scrW - pillW) * 0.5) * dockT)
+        local py = math.Round(-pillH - 8 + (14 - (-pillH - 8)) * enter)
+
+        local sk = NW.skin
+        local bg = sk and sk.bg or nil
+        local ac = sk and sk.accent or nil
+        local tx = sk and sk.text or nil
+        local dm = sk and sk.dim or nil
+
+        spGlowCol.r, spGlowCol.g, spGlowCol.b, spGlowCol.a = ac and ac.r or 18, ac and ac.g or 158, ac and ac.b or 255, math.Round(a * 0.24)
+        spBgCol.r, spBgCol.g, spBgCol.b, spBgCol.a       = bg and bg.r or 13, bg and bg.g or 17, bg and bg.b or 28, math.Round(a * 0.92)
+        spBrCol.r, spBrCol.g, spBrCol.b, spBrCol.a       = ac and ac.r or 18, ac and ac.g or 158, ac and ac.b or 255, math.Round(a * 0.72)
+        spTitleCol.r, spTitleCol.g, spTitleCol.b, spTitleCol.a = tx and tx.r or 242, tx and tx.g or 246, tx and tx.b or 255, a
+        spSubCol.r, spSubCol.g, spSubCol.b, spSubCol.a   = dm and dm.r or 154, dm and dm.g or 168, dm and dm.b or 199, a
+        spBarCol.r, spBarCol.g, spBarCol.b, spBarCol.a   = ac and ac.r or 18, ac and ac.g or 158, ac and ac.b or 255, a
+
+        draw.RoundedBox(11, px - 2, py - 2, pillW + 4, pillH + 4, spGlowCol)
+        draw.RoundedBox(10, px - 1, py - 1, pillW + 2, pillH + 2, spBrCol)
+        draw.RoundedBox(9, px, py, pillW, pillH, spBgCol)
+
+        local pulse = 1 + 0.08 * math.sin(t * 9)
+        local iconSz = math.Round(18 * pulse)
+        if NW.LOGO_MAT and (not NW.LOGO_MAT.IsError or not NW.LOGO_MAT:IsError()) then
+            surface.SetMaterial(NW.LOGO_MAT)
+            spLogoCol.a = a
+            surface.SetDrawColor(spLogoCol.r, spLogoCol.g, spLogoCol.b, a)
+            surface.DrawTexturedRectUV(px + 24 - iconSz * 0.5, py + 21 - iconSz * 0.5, iconSz, iconSz, 480 / 1536, 150 / 1024, 1050 / 1536, 720 / 1024)
+        else
+            draw.SimpleText("N", "nw_startup_title", px + 24, py + 21, spBarCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        end
+
+        draw.SimpleText(titleTxt, "nw_startup_title", px + 44, py + 15, spTitleCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        draw.SimpleText(subTxt, "nw_startup_sub", px + 44, py + 31, spSubCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+
+        local leftFrac = 1 - math.Clamp((t - 0.20) / 2.00, 0, 1)
+        local barW = math.floor((pillW - 20) * leftFrac)
+        if barW > 0 then
+            surface.SetDrawColor(spBarCol.r, spBarCol.g, spBarCol.b, a)
+            surface.DrawRect(px + 10, py + pillH - 3, barW, 2)
+        end
+    end)
+end

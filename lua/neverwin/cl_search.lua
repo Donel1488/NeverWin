@@ -10,9 +10,8 @@ local russianUpper = {
 }
 
 local function lower(text)
-    text = string.gsub(text or "", "[A-Z]", function(char) return string.char(string.byte(char) + 32) end)
-    for upper, small in pairs(russianUpper) do text = string.gsub(text, upper, small) end
-    return text
+    local asciiLower = string.gsub(text or "", "[A-Z]", string.lower)
+    return (string.gsub(asciiLower, "\208.", russianUpper))
 end
 
 local aliases = {

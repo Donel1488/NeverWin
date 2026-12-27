@@ -132,8 +132,8 @@ local function loadConfig(name)
         if c then c:SetString(tostring(val)) end
     end
     NW._loadingConfig = nil
-    if type(data._custom_binds) == "string" and NW.importCustomBinds then
-        NW.importCustomBinds(data._custom_binds)
+    if NW.importCustomBinds then
+        NW.importCustomBinds(type(data._custom_binds) == "string" and data._custom_binds or "")
     end
 
     notify("Конфиг загружен: " .. name)
@@ -148,6 +148,7 @@ local function deleteConfig(name)
         return false
     end
     file.Delete(path)
+    if file.Exists(path .. ".bak.dat", "DATA") then file.Delete(path .. ".bak.dat") end
     if file.Exists(path, "DATA") then
         notify("Не удалось удалить: " .. name, NOTIFY_ERROR)
         return false
@@ -287,10 +288,10 @@ local function exportConfig()
         end
     end
 
+    local bindList = {}
     if NW.exportCustomBinds and NW.customBinds and #NW.customBinds > 0 then
         local serialized = NW.exportCustomBinds()
         if type(serialized) == "string" and serialized ~= "" then
-            local bindList = {}
             for token in string.gmatch(serialized, "[^;]+") do
                 local bcv, bkd, bky, bmd, bvl, bsh = string.match(token, "^([^|]+)|([^|]+)|(-?%d+)|(%d+)|([^|]+)|(%d+)$")
                 if bcv and bky then
@@ -303,37 +304,38 @@ local function exportConfig()
                     }
                 end
             end
-            if #bindList > 0 then
-                buf[#buf + 1] = "\0"
-                writeVarint(buf, #bindList)
-                for _, b in ipairs(bindList) do
-                    local cidx = nameToIdx[b.cv] or 0
-                    if #b.cv > 160 then cidx = 0 end
-                    writeVarint(buf, cidx)
-                    if cidx == 0 then
-                        local cname = string.sub(b.cv, 1, 160)
-                        buf[#buf + 1] = string.char(#cname)
-                        buf[#buf + 1] = cname
-                    end
-                    local kcode = BIND_KIND_TO_ID[b.kd]
-                    if kcode == nil then kcode = 3 end
-                    local vtag, vbytes = encodeTypedVal(b.vl, false, nil)
-                    if vtag == nil then
-                        vtag = 3
-                        local s = string.sub(b.vl, 1, 160)
-                        vbytes = string.char(#s) .. s
-                    end
-                    local meta = kcode + (b.md == 1 and 4 or 0) + (b.sh == 1 and 8 or 0) + (vtag * 16)
-                    buf[#buf + 1] = string.char(meta)
-                    writeVarint(buf, b.ky)
-                    if kcode == 3 then
-                        local kstr = string.sub(b.kd, 1, 64)
-                        buf[#buf + 1] = string.char(#kstr)
-                        buf[#buf + 1] = kstr
-                    end
-                    if vbytes ~= "" then buf[#buf + 1] = vbytes end
-                end
+        end
+    end
+
+    if #bindList > 0 then
+        buf[#buf + 1] = "\0"
+        writeVarint(buf, #bindList)
+        for _, b in ipairs(bindList) do
+            local cidx = nameToIdx[b.cv] or 0
+            if #b.cv > 160 then cidx = 0 end
+            writeVarint(buf, cidx)
+            if cidx == 0 then
+                local cname = string.sub(b.cv, 1, 160)
+                buf[#buf + 1] = string.char(#cname)
+                buf[#buf + 1] = cname
             end
+            local kcode = BIND_KIND_TO_ID[b.kd]
+            if kcode == nil then kcode = 3 end
+            local vtag, vbytes = encodeTypedVal(b.vl, false, nil)
+            if vtag == nil then
+                vtag = 3
+                local s = string.sub(b.vl, 1, 160)
+                vbytes = string.char(#s) .. s
+            end
+            local meta = kcode + (b.md == 1 and 4 or 0) + (b.sh == 1 and 8 or 0) + (vtag * 16)
+            buf[#buf + 1] = string.char(meta)
+            writeVarint(buf, b.ky)
+            if kcode == 3 then
+                local kstr = string.sub(b.kd, 1, 64)
+                buf[#buf + 1] = string.char(#kstr)
+                buf[#buf + 1] = kstr
+            end
+            if vbytes ~= "" then buf[#buf + 1] = vbytes end
         end
     end
 
@@ -450,6 +452,12 @@ local function decodeNW2(b64)
                 bindTokens[#bindTokens + 1] = string.format("%s|%s|%d|%d|%s|%d", bcv, bkd, bky, bmd, bvl, bsh)
             end
         end
+        if pos <= len and string.byte(stream, pos) == 1 then
+            pos = pos + 1
+            local wlen, p3 = readVarint(stream, pos)
+            if not wlen or wlen > 65536 or p3 + wlen - 1 > len then return nil end
+            pos = p3 + wlen
+        end
         if pos ~= len + 1 then return nil end
     end
 
@@ -514,12 +522,13 @@ local function resetAll()
         local c = GetConVar(cv)
         if c then c:SetString(c:GetDefault()) end
     end
+    if NW.clearCustomBinds then NW.clearCustomBinds() end
     notify("Все настройки сброшены")
 end
 
 local function listConfigs()
     local list = {}
-    for _, f in ipairs(file.Find(CFG_DIR .. "/*.json", "DATA")) do
+    for _, f in ipairs(file.Find(CFG_DIR .. "/*.json", "DATA") or {}) do
         list[#list + 1] = string.StripExtension(f)
     end
     table.sort(list)
@@ -589,6 +598,7 @@ NW.themeNames = {}
 for i, p in ipairs(THEME_PRESETS) do NW.themeNames[i] = p.name end
 
 cvars.AddChangeCallback("cl_nw_ui_theme", function(_, _, new)
+    if NW._loadingConfig then return end
     local idx = math.Clamp(tonumber(new) or 1, 1, #THEME_PRESETS)
     local p = THEME_PRESETS[idx]
     if p and p.defR then
@@ -601,30 +611,46 @@ end, "nw_theme_accent_sync")
 local legacyAccents = {
     [1]={255,48,85}, [2]={138,92,255}, [3]={255,55,185}, [4]={0,230,130}, [5]={255,192,55}
 }
+local THEME_KEYS = { "bg", "panel", "row", "rowHov", "line", "text", "dim" }
+local function setUiCvar(name, val)
+    local cv = GetConVar and GetConVar(name)
+    if cv and cv.SetInt then cv:SetInt(val) elseif RunConsoleCommand then RunConsoleCommand(name, tostring(val)) end
+end
 local function applyTheme()
+    if not NW.skin then return end
     local idx = math.Clamp(cvarInt("cl_nw_ui_theme", 1), 1, #THEME_PRESETS)
     local p = THEME_PRESETS[idx]
     local old = legacyAccents[idx]
-    if idx == 1 and cvarInt("cl_nw_ui_r") == 0 and cvarInt("cl_nw_ui_g") == 168 and cvarInt("cl_nw_ui_b") == 255 then old = {0,168,255} end
-    if old and cvarInt("cl_nw_ui_r") == old[1] and cvarInt("cl_nw_ui_g") == old[2] and cvarInt("cl_nw_ui_b") == old[3] then
-        RunConsoleCommand("cl_nw_ui_r", tostring(p.defR))
-        RunConsoleCommand("cl_nw_ui_g", tostring(p.defG))
-        RunConsoleCommand("cl_nw_ui_b", tostring(p.defB))
+    local curR, curG, curB = cvarInt("cl_nw_ui_r"), cvarInt("cl_nw_ui_g"), cvarInt("cl_nw_ui_b")
+    if idx == 1 and curR == 0 and curG == 168 and curB == 255 then old = {0,168,255} end
+    if old and curR == old[1] and curG == old[2] and curB == old[3] then
+        setUiCvar("cl_nw_ui_r", p.defR)
+        setUiCvar("cl_nw_ui_g", p.defG)
+        setUiCvar("cl_nw_ui_b", p.defB)
+        curR, curG, curB = p.defR, p.defG, p.defB
     end
-    for _, k in ipairs({ "bg", "panel", "row", "rowHov", "line", "text", "dim" }) do
+    for _, k in ipairs(THEME_KEYS) do
         local c, v = NW.skin[k], p[k]
-        c.r, c.g, c.b = v.r, v.g, v.b
+        if not c then
+            NW.skin[k] = Color(v.r, v.g, v.b)
+        else
+            c.r, c.g, c.b = v.r, v.g, v.b
+        end
     end
 
     local a = math.Round(math.Clamp(cvarInt("cl_nw_ui_opacity", 100), 50, 100) / 100 * 255)
     NW.skin.bg.a, NW.skin.panel.a, NW.skin.row.a, NW.skin.rowHov.a = a, a, a, a
 
     local ac = NW.skin.accent
+    if not ac then
+        ac = Color(curR, curG, curB)
+        NW.skin.accent = ac
+    end
     if cvarOn("cl_nw_ui_rainbow") then
         local c = HSVToColor((CurTime() * 60) % 360, 0.7, 1)
         ac.r, ac.g, ac.b = c.r, c.g, c.b
     else
-        ac.r, ac.g, ac.b = cvarInt("cl_nw_ui_r", 0), cvarInt("cl_nw_ui_g", 168), cvarInt("cl_nw_ui_b", 255)
+        ac.r, ac.g, ac.b = curR, curG, curB
     end
 
     NW.skin.sec = p.sec or ac
@@ -668,3 +694,7 @@ NW.resetAll = resetAll
 NW.listConfigs = listConfigs
 NW.applyTheme = applyTheme
 NW.resetStyle = resetStyle
+if NW.skin and NW.skin.bg then applyTheme() end
+for _, cv in ipairs({ "cl_nw_ui_theme", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b", "cl_nw_ui_rainbow", "cl_nw_ui_opacity", "cl_nw_ui_radius", "cl_nw_ui_wradius" }) do
+    cvars.AddChangeCallback(cv, function() applyTheme() end, "nw_theme_live_" .. cv)
+end

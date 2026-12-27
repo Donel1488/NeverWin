@@ -65,7 +65,7 @@ local function fireBind(b)
     end
     if b.cvar == "cl_nw_panic" then
         if new then
-            if NW.releaseHeldBinds then NW.releaseHeldBinds() end
+            if NW.releaseHeldBinds then NW.releaseHeldBinds("cl_nw_panic") end
             if NW.hideAvatars then NW.hideAvatars() end
         end
     else
@@ -76,12 +76,12 @@ end
 if cvars and cvars.AddChangeCallback then
     cvars.AddChangeCallback("cl_nw_panic", function(_, _, new)
         if tonumber(new) == 1 or new == "true" then
-            if NW.releaseHeldBinds then NW.releaseHeldBinds() end
+            if NW.releaseHeldBinds then NW.releaseHeldBinds("cl_nw_panic") end
             if NW.hideAvatars then NW.hideAvatars() end
             if IsValid(NW.ActiveBindPopup) then NW.ActiveBindPopup:Remove() NW.ActiveBindPopup = nil end
             if IsValid(NW.EspPreviewFrame) then NW.EspPreviewFrame:Remove() NW.EspPreviewFrame = nil end
             if IsValid(NW.MainFrame) then NW.MainFrame:Close() NW.MainFrame = nil end
-            if NW.closeChangelog then NW.closeChangelog() end
+            if NW.closeChangelog then NW.closeChangelog(true) end
         end
     end, "nw_panic_hide_ui")
 end
@@ -127,6 +127,16 @@ end
 local CUSTOM_BINDS_FILE = "nw_custom_binds.json"
 NW.customBinds = NW.customBinds or {}
 local nextBindId = 1
+local customBindCounts = {}
+
+local function rebuildCustomBindCounts()
+    customBindCounts = {}
+    for _, b in ipairs(NW.customBinds) do
+        if (b.key or 0) > 0 then
+            customBindCounts[b.cvar] = (customBindCounts[b.cvar] or 0) + 1
+        end
+    end
+end
 
 local function nextCustomId()
     local id = nextBindId
@@ -135,6 +145,7 @@ local function nextCustomId()
 end
 
 local function saveCustomBinds()
+    rebuildCustomBindCounts()
     if not (file and file.Write and util and util.TableToJSON) then return end
     local out = {}
     for _, b in ipairs(NW.customBinds) do
@@ -177,6 +188,7 @@ local function loadCustomBinds()
             }
         end
     end
+    rebuildCustomBindCounts()
 end
 
 function NW.getCustomBindsFor(cvar)
@@ -188,10 +200,7 @@ function NW.getCustomBindsFor(cvar)
 end
 
 function NW.hasCustomBind(cvar)
-    for _, b in ipairs(NW.customBinds) do
-        if b.cvar == cvar and (b.key or 0) > 0 then return true end
-    end
-    return false
+    return (customBindCounts[cvar] or 0) > 0
 end
 
 function NW.addCustomBind(spec)
@@ -238,7 +247,7 @@ function NW.updateCustomBind(id, patch)
                 if b.active and b.held then
                     local state = heldCvars[b.cvar]
                     local c = GetConVar(b.cvar)
-                    if state and c and c:GetString() == state.applied and state.binds[#state.binds] == b then
+                    if state and c and valuesEqual(c:GetString(), state.applied) and state.binds[#state.binds] == b then
                         state.applied = tostring(b.value)
                         c:SetString(state.applied)
                     end
@@ -330,17 +339,21 @@ end
 
 loadCustomBinds()
 
-NW.releaseHeldBinds = function()
-    for _, state in pairs(heldCvars) do
-        while #state.binds > 0 do
-            local top = state.binds[#state.binds]
-            releaseHold(top)
-            if top.active ~= nil then top.active = false end
+NW.releaseHeldBinds = function(excludeCvar)
+    for cv, state in pairs(heldCvars) do
+        if cv ~= excludeCvar then
+            while #state.binds > 0 do
+                local top = state.binds[#state.binds]
+                releaseHold(top)
+                if top.active ~= nil then top.active = false end
+            end
         end
     end
     for _, b in ipairs(NW.customBinds) do
-        b.active = false
-        b.held = false
+        if b.cvar ~= excludeCvar then
+            b.active = false
+            b.held = false
+        end
     end
 end
 
@@ -389,38 +402,57 @@ local function stepCustomBind(b, blocked)
 end
 
 hook.Add("Think", "nw_binds_think", function()
-    local blockedBase = (NW.skin and NW.skin.listening) or bindsBlocked(nil)
+    local blockedBase = nil
+    local function getBlockedBase()
+        if blockedBase == nil then
+            blockedBase = ((NW.skin and NW.skin.listening) or bindsBlocked(nil)) == true
+        end
+        return blockedBase
+    end
     local panicOn = (NW.isPanic and NW.isPanic()) or false
     local cursorVis = vgui and vgui.CursorVisible and vgui.CursorVisible() or false
     for _, b in ipairs(keybinds) do
-        local key  = cvarInt(b.bind, 0)
-        local mode = not b.menu and b.mode and cvarInt(b.mode, 0) == 1 and 1 or 0
-        local down = key > 0 and input.IsButtonDown(key)
-        local blocked = blockedBase or (panicOn and b.cvar ~= "cl_nw_panic") or (cursorVis and isMouseKey(key))
-        if key ~= b.lastkey or mode ~= b.lastmode then
-            releaseHold(b)
-            b.lastkey, b.lastmode = key, mode
-        elseif b.held and (not down or blocked) then
-            releaseHold(b)
-            if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, false) end
-        elseif down and not b.was and not blocked then
-            if mode == 1 then
-                beginHold(b)
-                if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, true) end
-            else
-                fireBind(b)
+        local bcv = b._bindCv
+        if not bcv then bcv = GetConVar(b.bind); b._bindCv = bcv end
+        local key = bcv and bcv:GetInt() or 0
+        if key <= 0 and not b.held and not b.was and (b.lastkey or 0) <= 0 then
+            b.lastkey = 0
+        else
+            local mode = 0
+            if not b.menu and b.mode then
+                local mcv = b._modeCv
+                if not mcv then mcv = GetConVar(b.mode); b._modeCv = mcv end
+                mode = (mcv and mcv:GetInt() == 1) and 1 or 0
             end
+            local down = key > 0 and input.IsButtonDown(key)
+            local blocked = (down or b.held) and (getBlockedBase() or (panicOn and b.cvar ~= "cl_nw_panic") or (cursorVis and isMouseKey(key))) or false
+            if key ~= b.lastkey or mode ~= b.lastmode then
+                releaseHold(b)
+                b.lastkey, b.lastmode = key, mode
+            elseif b.held and (not down or blocked) then
+                releaseHold(b)
+                if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, false) end
+            elseif down and not b.was and not blocked then
+                if mode == 1 then
+                    beginHold(b)
+                    if not b.menu and b.cvar ~= "cl_nw_panic" then logBindEvent(b.label, true) end
+                else
+                    fireBind(b)
+                end
+            end
+            b.was = down
         end
-        b.was = down
     end
     for _, cb in ipairs(NW.customBinds) do
         local cbKey = math.floor(tonumber(cb.key) or 0)
-        local cbBlocked = blockedBase or panicOn or (cursorVis and isMouseKey(cbKey))
-        stepCustomBind(cb, cbBlocked)
+        if cbKey > 0 or cb.held or cb.was or (cb.lastkey or 0) > 0 then
+            local cbBlocked = getBlockedBase() or panicOn or (cursorVis and isMouseKey(cbKey))
+            stepCustomBind(cb, cbBlocked)
+        end
     end
 end)
 
-hook.Add("ShutDown", "nw_binds_release", NW.releaseHeldBinds)
+hook.Add("ShutDown", "nw_binds_release", function() NW.releaseHeldBinds() end)
 
 hook.Add("PlayerBindPress", "nw_binds_swallow", function(ply, bind, pressed, code)
     if not code or code <= 0 or (NW.skin and NW.skin.listening) or bindsBlocked(code) then return end
@@ -441,9 +473,19 @@ NW.lastSub = {}
 
 local bindList = { x = 14, y = 300, w = 150, drag = nil, was = false }
 
+local keyNameCache = {}
+local function keyNameUpper(key)
+    local n = keyNameCache[key]
+    if not n then
+        n = "[" .. string.upper(input.GetKeyName(key) or "?") .. "] "
+        keyNameCache[key] = n
+    end
+    return n
+end
+
 local function keyTag(key, b, on)
     local mode = b.mode and cvarInt(b.mode, 0) == 1 and "HOLD" or "TOGGLE"
-    return "[" .. string.upper(input.GetKeyName(key) or "?") .. "] " .. NW.L(mode) .. " " .. NW.L(on and "ON" or "OFF")
+    return keyNameUpper(key) .. NW.L(mode) .. " " .. NW.L(on and "ON" or "OFF")
 end
 
 local function bindListSave()
@@ -455,7 +497,7 @@ local function bindListSave()
 end
 
 local function customBindTag(b)
-    local kname = "[" .. string.upper(input.GetKeyName(b.key) or "?") .. "] "
+    local kname = keyNameUpper(b.key)
     if b.kind == "toggle" then
         local modeTxt = (tonumber(b.mode) == 1) and "HOLD" or "TOGGLE"
         local valOn = b.active == true
@@ -472,6 +514,14 @@ local function customBindTag(b)
     return kname .. tostring(b.value)
 end
 
+local blRows = {}
+local blBrdCol = Color(100, 195, 255, 70)
+local blBgCol  = Color(16, 16, 22, 235)
+local blDimCol = Color(145, 154, 168, 200)
+local blDotCol = Color(80, 220, 130, 255)
+local blTxtCol = Color(233, 236, 240, 255)
+local blTagCol = Color(100, 195, 255, 255)
+
 hook.Add("HUDPaint", "nw_bindlist", function()
     if (NW.isPanic and NW.isPanic()) or not cvarOn("cl_nw_bindlist") then
         bindList.drag = nil
@@ -483,35 +533,52 @@ hook.Add("HUDPaint", "nw_bindlist", function()
     local menu     = IsValid(NW.MainFrame) and (not NW.MainFrame.IsVisible or NW.MainFrame:IsVisible())
     local ROW_H, HEAD_H, PAD = 22, 28, 6
 
-    local rows, body_h = {}, 0
+    local rn, body_h = 0, 0
     for _, b in ipairs(keybinds) do
         if not b.menu then
-            local key  = cvarInt(b.bind, 0)
-            local on
-            if b.val then on = cvarInt(b.cvar, 0) == b.val else on = cvarOn(b.cvar) end
-            local want = (key > 0 and (on or show_all)) and 1 or 0
-            b.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), b.bl_a or 0, want)
-            if b.bl_a > 0.02 then
-                rows[#rows + 1] = { label = b.label, on = on, a = b.bl_a, tag = keyTag(key, b, on) }
-                body_h = body_h + ROW_H * b.bl_a
+            local bcv = b._bindCv
+            if not bcv then bcv = GetConVar(b.bind); b._bindCv = bcv end
+            local key = bcv and bcv:GetInt() or 0
+            if key > 0 or (b.bl_a or 0) > 0.02 then
+                local on
+                if b.val then on = cvarInt(b.cvar, 0) == b.val else on = cvarOn(b.cvar) end
+                local want = (key > 0 and (on or show_all)) and 1 or 0
+                b.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), b.bl_a or 0, want)
+                if b.bl_a > 0.02 then
+                    rn = rn + 1
+                    local r = blRows[rn]
+                    if not r then r = {}; blRows[rn] = r end
+                    r.label, r.on, r.a, r.tag = b.label, on, b.bl_a, keyTag(key, b, on)
+                    body_h = body_h + ROW_H * b.bl_a
+                end
+            else
+                b.bl_a = 0
             end
         end
     end
     for _, cb in ipairs(NW.customBinds) do
         if cb.show ~= false then
             local key = math.floor(tonumber(cb.key) or 0)
-            local on  = cb.active == true
-            local want = (key > 0 and (on or show_all)) and 1 or 0
-            cb.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), cb.bl_a or 0, want)
-            if cb.bl_a > 0.02 then
-                local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[cb.cvar] and NW.favoriteSpecs[cb.cvar].label) or cb.label or cb.cvar
-                rows[#rows + 1] = { label = lbl, on = on, a = cb.bl_a, tag = customBindTag(cb) }
-                body_h = body_h + ROW_H * cb.bl_a
+            if key > 0 or (cb.bl_a or 0) > 0.02 then
+                local on  = cb.active == true
+                local want = (key > 0 and (on or show_all)) and 1 or 0
+                cb.bl_a = Lerp(math.Clamp(ft * 14, 0, 1), cb.bl_a or 0, want)
+                if cb.bl_a > 0.02 then
+                    local lbl = (NW.favoriteSpecs and NW.favoriteSpecs[cb.cvar] and NW.favoriteSpecs[cb.cvar].label) or cb.label or cb.cvar
+                    rn = rn + 1
+                    local r = blRows[rn]
+                    if not r then r = {}; blRows[rn] = r end
+                    r.label, r.on, r.a, r.tag = lbl, on, cb.bl_a, customBindTag(cb)
+                    body_h = body_h + ROW_H * cb.bl_a
+                end
+            else
+                cb.bl_a = 0
             end
         end
     end
+    for i = #blRows, rn + 1, -1 do blRows[i] = nil end
 
-    if #rows == 0 then
+    if rn == 0 then
         if not menu then return end
         body_h = ROW_H
     end
@@ -523,7 +590,8 @@ hook.Add("HUDPaint", "nw_bindlist", function()
 
     surface.SetFont("nw_wmark_font")
     local target_w = 150
-    for _, r in ipairs(rows) do
+    for i = 1, rn do
+        local r = blRows[i]
         local lw = surface.GetTextSize(NW.L(r.label))
         local kw = surface.GetTextSize(r.tag)
         target_w = math.max(target_w, 12 + 14 + lw + 16 + kw + 12)
@@ -571,27 +639,34 @@ hook.Add("HUDPaint", "nw_bindlist", function()
     local onC  = skin.on or Color(80, 220, 130)
     local offC = skin.off or Color(220, 80, 80)
     local rad  = math.min(skin.r or 8, 10)
-    draw.RoundedBox(rad + 1, x - 1, y - 1, w + 2, h + 2, Color(acc.r, acc.g, acc.b, bindList.drag and 170 or 70))
-    draw.RoundedBox(rad, x, y, w, h, Color(bg.r, bg.g, bg.b, 235))
+    blBrdCol.r, blBrdCol.g, blBrdCol.b, blBrdCol.a = acc.r, acc.g, acc.b, bindList.drag and 170 or 70
+    blBgCol.r, blBgCol.g, blBgCol.b = bg.r, bg.g, bg.b
+    draw.RoundedBox(rad + 1, x - 1, y - 1, w + 2, h + 2, blBrdCol)
+    draw.RoundedBox(rad, x, y, w, h, blBgCol)
     draw.SimpleText("Keybinds", "nw_wmark_font", x + 12, y + HEAD_H / 2, txtC, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     surface.SetDrawColor(acc.r, acc.g, acc.b, 200)
     surface.DrawRect(x + 8, y + HEAD_H - 1, w - 16, 1)
 
     local ry = y + HEAD_H + 3
-    if #rows == 0 then
+    if rn == 0 then
+        blDimCol.r, blDimCol.g, blDimCol.b = dimC.r, dimC.g, dimC.b
         draw.SimpleText("no active binds", "nw_wmark_font", x + 12, ry + ROW_H / 2,
-            Color(dimC.r, dimC.g, dimC.b, 200), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            blDimCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     else
         local scissor = render and render.SetScissorRect
         if scissor then render.SetScissorRect(x, y + HEAD_H, x + w, y + h, true) end
-        for _, r in ipairs(rows) do
+        for i = 1, rn do
+            local r = blRows[i]
             local ca  = math.floor(255 * r.a)
             local cy  = ry + ROW_H * r.a / 2
             local dot = r.on and onC or offC
             local tc  = r.on and acc or dimC
-            draw.RoundedBox(4, x + 12, cy - 4, 8, 8, Color(dot.r, dot.g, dot.b, ca))
-            draw.SimpleText(r.label, "nw_wmark_font", x + 26, cy, Color(txtC.r, txtC.g, txtC.b, ca), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-            draw.SimpleText(r.tag, "nw_wmark_font", x + w - 12, cy, Color(tc.r, tc.g, tc.b, ca), TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
+            blDotCol.r, blDotCol.g, blDotCol.b, blDotCol.a = dot.r, dot.g, dot.b, ca
+            blTxtCol.r, blTxtCol.g, blTxtCol.b, blTxtCol.a = txtC.r, txtC.g, txtC.b, ca
+            blTagCol.r, blTagCol.g, blTagCol.b, blTagCol.a = tc.r, tc.g, tc.b, ca
+            draw.RoundedBox(4, x + 12, cy - 4, 8, 8, blDotCol)
+            draw.SimpleText(r.label, "nw_wmark_font", x + 26, cy, blTxtCol, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            draw.SimpleText(r.tag, "nw_wmark_font", x + w - 12, cy, blTagCol, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER)
             ry = ry + ROW_H * r.a
         end
         if scissor then render.SetScissorRect(0, 0, 0, 0, false) end
@@ -601,21 +676,21 @@ end)
 dragHelper = {}
 NW.dragHelper = dragHelper
 
+local function saveDragPos(st, xcv, ycv)
+    local x, y = math.Round(st.x), math.Round(st.y)
+    local a, b = GetConVar(xcv), GetConVar(ycv)
+    if a then a:SetInt(x) end
+    if b then b:SetInt(y) end
+    st.cx, st.cy = x, y
+end
+
 function dragHelper.Step(st, xcv, ycv, w, h, def_x, def_y)
     local cvx, cvy = cvarInt(xcv, def_x), cvarInt(ycv, def_y)
     if not st.drag and (cvx ~= st.cx or cvy ~= st.cy) then
         st.x, st.y, st.cx, st.cy = cvx, cvy, cvx, cvy
     end
 
-    local function save()
-        local x, y = math.Round(st.x), math.Round(st.y)
-        local a, b = GetConVar(xcv), GetConVar(ycv)
-        if a then a:SetInt(x) end
-        if b then b:SetInt(y) end
-        st.cx, st.cy = x, y
-    end
-
-    if IsValid(NW.MainFrame) then
+    if IsValid(NW.MainFrame) and (not NW.MainFrame.IsVisible or NW.MainFrame:IsVisible()) then
         local mx, my = gui.MouseX(), gui.MouseY()
         local down = input.IsMouseDown(MOUSE_LEFT)
         if st.drag then
@@ -623,7 +698,7 @@ function dragHelper.Step(st, xcv, ycv, w, h, def_x, def_y)
                 st.x, st.y = mx - st.drag[1], my - st.drag[2]
             else
                 st.drag = nil
-                save()
+                saveDragPos(st, xcv, ycv)
             end
         elseif down and not st.was and mx >= st.x and mx <= st.x + w and my >= st.y and my <= st.y + h then
             local hp = vgui.GetHoveredPanel()
@@ -635,7 +710,7 @@ function dragHelper.Step(st, xcv, ycv, w, h, def_x, def_y)
     else
         if st.drag then
             st.drag = nil
-            save()
+            saveDragPos(st, xcv, ycv)
         end
         st.was = false
     end

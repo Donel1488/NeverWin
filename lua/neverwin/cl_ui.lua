@@ -59,30 +59,64 @@ local function LerpColor(t, a, b)
     return Color(Lerp(t, a.r, b.r), Lerp(t, a.g, b.g), Lerp(t, a.b, b.b), Lerp(t, a.a or 255, b.a or 255))
 end
 
+local function LerpColorInto(out, t, a, b)
+    out.r = Lerp(t, a.r, b.r)
+    out.g = Lerp(t, a.g, b.g)
+    out.b = Lerp(t, a.b, b.b)
+    out.a = Lerp(t, a.a or 255, b.a or 255)
+    return out
+end
+
+local labelWrapCache = {}
+local uiRowBgCol     = Color(0, 0, 0, 22)
+local uiSwitchBrd    = Color(255, 255, 255, 255)
+local uiSwitchFill   = Color(255, 255, 255, 255)
+local uiSwitchTarget = Color(255, 255, 255, 220)
+local uiSwitchKnob   = Color(255, 255, 255, 255)
+local uiTxtDimmed    = Color(255, 255, 255, 255)
+local uiTabBg        = Color(255, 255, 255, 30)
+
 local function drawLabel(label, width, cy, color, xOff)
     local x = xOff or 12
-    local text = NW.L(label)
-    surface.SetFont("nw_ui_text")
-    if surface.GetTextSize(text) <= width then
-        _G.draw.SimpleText(text, "nw_ui_text", x, cy, color or NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        return
-    end
-    surface.SetFont("nw_ui_small")
-    local lines, line = {}, ""
-    for word in string.gmatch(text, "%S+") do
-        local nextLine = line == "" and word or (line .. " " .. word)
-        if line ~= "" and surface.GetTextSize(nextLine) > width then
-            lines[#lines + 1], line = line, word
+    local lang = NW.language and NW.language() or "en"
+    local wKey = math.floor(width)
+    local lCache = labelWrapCache[lang]
+    if not lCache then lCache = {}; labelWrapCache[lang] = lCache end
+    local perLbl = lCache[label]
+    if not perLbl then perLbl = {}; lCache[label] = perLbl end
+    local entry = perLbl[wKey]
+    if not entry then
+        local text = NW.L(label)
+        surface.SetFont("nw_ui_text")
+        if (surface.GetTextSize(text) or 0) <= wKey then
+            entry = { single = text }
         else
-            line = nextLine
+            surface.SetFont("nw_ui_small")
+            local lines, line = {}, ""
+            for word in string.gmatch(text, "%S+") do
+                local nextLine = line == "" and word or (line .. " " .. word)
+                if line ~= "" and (surface.GetTextSize(nextLine) or 0) > wKey then
+                    lines[#lines + 1], line = line, word
+                else
+                    line = nextLine
+                end
+            end
+            lines[#lines + 1] = line
+            local l1 = lines[1] or ""
+            local l2 = lines[2]
+            if l2 and #lines > 2 then l2 = l2 .. "…" end
+            entry = { l1 = l1, l2 = l2 }
         end
+        perLbl[wKey] = entry
     end
-    lines[#lines + 1] = line
-    for i = 1, math.min(#lines, 2) do
-        local shown = lines[i]
-        if i == 2 and #lines > 2 then shown = shown .. "…" end
-        _G.draw.SimpleText(shown, "nw_ui_small", x, cy + (i - 1) * 14 - (#lines > 1 and 7 or 0),
-            color or NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    local col = color or NW.skin.text
+    if entry.single then
+        _G.draw.SimpleText(entry.single, "nw_ui_text", x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    elseif entry.l2 then
+        _G.draw.SimpleText(entry.l1, "nw_ui_small", x, cy - 7, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText(entry.l2, "nw_ui_small", x, cy + 7, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+    else
+        _G.draw.SimpleText(entry.l1, "nw_ui_small", x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 end
 
@@ -422,16 +456,29 @@ local function addKeyBinder(parent, label, cvar, modeCvar)
 
     function row:DoClick()
         if self.trap then return end
+        if IsValid(NW._activeTrap) and NW._activeTrap ~= self then
+            NW._activeTrap.trap = false
+        end
+        NW._activeTrap = self
         self.trap = true
         NW.skin.listening = true
         input.StartKeyTrapping()
     end
 
     function row:Think()
-        if not (self.trap and input.IsKeyTrapping()) then return end
+        if not self.trap then return end
+        if not input.IsKeyTrapping() then
+            self.trap = false
+            if NW._activeTrap == self then
+                NW.skin.listening = false
+                NW._activeTrap = nil
+            end
+            return
+        end
         local k = input.CheckKeyTrapping()
         if not k then return end
         self.trap, NW.skin.listening = false, false
+        if NW._activeTrap == self then NW._activeTrap = nil end
 
         if k == KEY_ESCAPE or k == MOUSE_LEFT or k == MOUSE_RIGHT then return end
         if k == KEY_BACKSPACE or k == KEY_DELETE then k = 0 end
@@ -439,7 +486,13 @@ local function addKeyBinder(parent, label, cvar, modeCvar)
     end
 
     function row:OnRemove()
-        if self.trap then NW.skin.listening = false end
+        if self.trap then
+            self.trap = false
+            if NW._activeTrap == self then
+                NW.skin.listening = false
+                NW._activeTrap = nil
+            end
+        end
     end
     return NW.indexMenuControl(parent, row, label, cvar, modeCvar and (modeCvar .. " toggle hold") or nil)
 end
@@ -665,21 +718,44 @@ function NW.openBindPopup(anchor, spec)
             end
             keyBtn.DoClick = function(self)
                 if self.trap or not (input and input.StartKeyTrapping) then return end
+                if IsValid(NW._activeTrap) and NW._activeTrap ~= self then
+                    NW._activeTrap.trap = false
+                end
+                NW._activeTrap = self
                 self.trap = true
                 win.trapping = true
                 NW.skin.listening = true
                 input.StartKeyTrapping()
             end
             keyBtn.Think = function(self)
-                if not (self.trap and input and input.IsKeyTrapping and input.IsKeyTrapping()) then return end
+                if not self.trap then return end
+                if not (input and input.IsKeyTrapping and input.IsKeyTrapping()) then
+                    self.trap = false
+                    win.trapping = false
+                    if NW._activeTrap == self then
+                        NW.skin.listening = false
+                        NW._activeTrap = nil
+                    end
+                    return
+                end
                 local k = input.CheckKeyTrapping()
                 if not k then return end
                 self.trap = false
                 win.trapping = false
                 NW.skin.listening = false
+                if NW._activeTrap == self then NW._activeTrap = nil end
                 if k == KEY_ESCAPE then return end
                 if k == KEY_BACKSPACE or k == KEY_DELETE then k = 0 end
                 NW.updateCustomBind(b.id, { key = k })
+            end
+            keyBtn.OnRemove = function(self)
+                if self.trap then
+                    self.trap = false
+                    if NW._activeTrap == self then
+                        NW.skin.listening = false
+                        NW._activeTrap = nil
+                    end
+                end
             end
 
             local delBtn = vgui.Create("DButton", r1)
@@ -745,7 +821,9 @@ function NW.openBindPopup(anchor, spec)
                     local mx = self:LocalCursorPos()
                     local frac = math.Clamp((mx - 4) / math.max(1, self:GetWide() - 8), 0, 1)
                     local v = math.Round(smin + (smax - smin) * frac, sdec)
-                    NW.updateCustomBind(b.id, { value = v })
+                    if v ~= b.value then
+                        NW.updateCustomBind(b.id, { value = v })
+                    end
                 end
                 r3.OnMousePressed = function(self, code)
                     if code ~= MOUSE_LEFT then return end
@@ -934,26 +1012,32 @@ local function addToggle(parent, label, cvar, exclusive)
 
     function row:Paint(w, h)
         local on = cvarOn(cvar)
-        self.anim  = Lerp(FrameTime() * 14, self.anim, on and 1 or 0)
-        self.hover = Lerp(FrameTime() * 12, self.hover, self:IsHovered() and 1 or 0)
+        local ft = FrameTime()
+        self.anim  = Lerp(math.min(ft * 14, 1), self.anim, on and 1 or 0)
+        self.hover = Lerp(math.min(ft * 12, 1), self.hover, self:IsHovered() and 1 or 0)
 
         if self.hover > 0.02 or self.gearExpanded then
-            local bgCol = self.gearExpanded and Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 22)
-                or ColorAlpha(NW.skin.rowHov, 170 * self.hover)
-            draw.RoundedBox(NW.skin.r, 0, 0, w, h, bgCol)
+            if self.gearExpanded then
+                uiRowBgCol.r, uiRowBgCol.g, uiRowBgCol.b, uiRowBgCol.a = NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 22
+            else
+                uiRowBgCol.r, uiRowBgCol.g, uiRowBgCol.b, uiRowBgCol.a = NW.skin.rowHov.r, NW.skin.rowHov.g, NW.skin.rowHov.b, 170 * self.hover
+            end
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, uiRowBgCol)
         end
         local rightPad = 56
         if IsValid(self.gearBtn) then rightPad = rightPad + 26 end
         if IsValid(self.colorBtn) then rightPad = rightPad + 20 end
         if IsValid(self.bindBtn) then rightPad = rightPad + 24 end
-        drawLabel(label, math.max(48, w - rightPad - 24), h / 2, on and NW.skin.text or LerpColor(0.35, NW.skin.text, NW.skin.dim), 22)
+        local txtCol = on and NW.skin.text or LerpColorInto(uiTxtDimmed, 0.35, NW.skin.text, NW.skin.dim)
+        drawLabel(label, math.max(48, w - rightPad - 24), h / 2, txtCol, 22)
 
         local nsw, nsh = 34, 17
         local nsx, nsy = w - nsw - 12, math.floor((h - nsh) / 2)
-        draw.RoundedBox(9, nsx, nsy, nsw, nsh, LerpColor(self.anim, NW.skin.line, NW.skin.accent))
-        draw.RoundedBox(8, nsx + 1, nsy + 1, nsw - 2, nsh - 2, LerpColor(self.anim, NW.skin.row, Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 220)))
+        uiSwitchTarget.r, uiSwitchTarget.g, uiSwitchTarget.b = NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b
+        draw.RoundedBox(9, nsx, nsy, nsw, nsh, LerpColorInto(uiSwitchBrd, self.anim, NW.skin.line, NW.skin.accent))
+        draw.RoundedBox(8, nsx + 1, nsy + 1, nsw - 2, nsh - 2, LerpColorInto(uiSwitchFill, self.anim, NW.skin.row, uiSwitchTarget))
         local kd = nsh - 5
-        draw.RoundedBox(6, nsx + 3 + self.anim * (nsw - kd - 6), nsy + 2.5, kd, kd, LerpColor(self.anim, NW.skin.dim, color_white))
+        draw.RoundedBox(6, nsx + 3 + self.anim * (nsw - kd - 6), nsy + 2.5, kd, kd, LerpColorInto(uiSwitchKnob, self.anim, NW.skin.dim, color_white))
     end
 
     function row:DoClick()
@@ -1005,7 +1089,7 @@ local function addSlider(parent, label, cvar, min, max, dec)
 
     local function apply(self)
         local x = self:LocalCursorPos()
-        local frac = math.Clamp((x - 12) / (self:GetWide() - 24), 0, 1)
+        local frac = math.Clamp((x - 12) / math.max(1, self:GetWide() - 24), 0, 1)
         local v = math.Round(min + (max - min) * frac, dec)
         if v ~= self.last then
             self.last = v
@@ -1042,13 +1126,17 @@ local function addSlider(parent, label, cvar, min, max, dec)
     function row:Paint(w, h)
         local val = self.dragging and self.last or cvarFloat(cvar, min)
         local frac = math.Clamp((val - min) / (max - min), 0, 1)
-        self.fill = Lerp(FrameTime() * 18, self.fill or frac, frac)
+        self.fill = Lerp(math.min(FrameTime() * 18, 1), self.fill or frac, frac)
 
         local nshown = dec > 0 and string.format("%." .. dec .. "f", val) or tostring(math.Round(val))
         surface.SetFont("nw_ui_text")
         local valW = surface.GetTextSize(nshown)
         if IsValid(self.bindBtn) then
-            self.bindBtn:SetPos(math.max(24, w - valW - 38), 5)
+            local bpx = math.max(24, w - valW - 38)
+            if self._bindBtnX ~= bpx then
+                self._bindBtnX = bpx
+                self.bindBtn:SetPos(bpx, 5)
+            end
         end
         drawLabel(label, math.max(48, w - valW - 68), 14, nil, 22)
         draw.SimpleText(nshown, "nw_ui_text", w - 12, 7, NW.skin.accent, TEXT_ALIGN_RIGHT, TEXT_ALIGN_TOP)
@@ -1084,16 +1172,22 @@ local function addCombo(parent, label, cvar, options, valueOffset)
         return math.Clamp(cvarInt(cvar, valueOffset) - valueOffset, 0, #options - 1)
     end
 
+    local fitCacheW, fitCacheRaw, fitCacheRes = -1, nil, ""
     local function fitText(text, maxW)
+        if fitCacheRaw == text and fitCacheW == maxW then return fitCacheRes end
         surface.SetFont("nw_ui_small")
-        if surface.GetTextSize(text) <= maxW then return text end
+        if (surface.GetTextSize(text) or 0) <= maxW then
+            fitCacheRaw, fitCacheW, fitCacheRes = text, maxW, text
+            return text
+        end
         local cur = text
         local fitted = cur
-        while #cur > 1 and surface.GetTextSize(fitted) > maxW do
+        while #cur > 1 and (surface.GetTextSize(fitted) or 0) > maxW do
             local cut = (utf8 and utf8.offset and utf8.offset(cur, -1)) or #cur
             cur = cur:sub(1, cut - 1)
             fitted = cur .. "…"
         end
+        fitCacheRaw, fitCacheW, fitCacheRes = text, maxW, fitted
         return fitted
     end
 
@@ -1107,9 +1201,6 @@ local function addCombo(parent, label, cvar, options, valueOffset)
     function row:Paint(w, h)
         local bw, bh = math.Clamp(math.floor(w * 0.46), 132, 210), 24
         local bx, by = w - 12 - bw, (h - bh) / 2
-        if IsValid(self.bindBtn) then
-            self.bindBtn:SetPos(math.max(24, bx - 24), math.floor((h - 16) * 0.5))
-        end
         local open = IsValid(popup)
         drawLabel(label, math.max(48, bx - (IsValid(self.bindBtn) and 54 or 32)), h / 2, nil, 22)
         draw.RoundedBox(NW.skin.r, bx, by, bw, bh, (self:IsHovered() or open) and NW.skin.accent or NW.skin.line)
@@ -1277,13 +1368,14 @@ local function makeTabButton(parent, text, icon)
 
     function btn:Paint(w, h)
         local target = self.active and 1 or (self:IsHovered() and 0.4 or 0)
-        self.act = Lerp(FrameTime() * 14, self.act, target)
+        self.act = Lerp(math.min(FrameTime() * 14, 1), self.act, target)
 
         local ac = NW.skin.accent
         local rad = math.max(NW.skin.r + 1, 6)
 
         if self.active then
-            draw.RoundedBox(rad, 0, 1, w, h - 2, Color(ac.r, ac.g, ac.b, 30))
+            uiTabBg.r, uiTabBg.g, uiTabBg.b = ac.r, ac.g, ac.b
+            draw.RoundedBox(rad, 0, 1, w, h - 2, uiTabBg)
             draw.RoundedBox(rad, 1, 2, w - 2, h - 4, NW.skin.rowHov)
             draw.RoundedBox(2, 0, 7, 3, h - 14, ac)
         elseif self:IsHovered() then
@@ -1317,13 +1409,19 @@ local function iconChart(x, y, col)
     surface.DrawRect(x + 10, y,     3, 14)
 end
 
+local CLOCK_COS, CLOCK_SIN = {}, {}
+for i = 0, 20 do
+    local a = (i / 20) * math.pi * 2
+    CLOCK_COS[i], CLOCK_SIN[i] = math.cos(a) * 6.5, math.sin(a) * 6.5
+end
+local PING_HEIGHTS = { 5, 8, 11, 14 }
+
 local function iconClock(x, y, col)
-    local cx, cy, r = x + 7, y + 7, 6.5
+    local cx, cy = x + 7, y + 7
     surface.SetDrawColor(col)
-    local px, py = cx + r, cy
+    local px, py = cx + CLOCK_COS[0], cy + CLOCK_SIN[0]
     for i = 1, 20 do
-        local a = (i / 20) * math.pi * 2
-        local nx, ny = cx + math.cos(a) * r, cy + math.sin(a) * r
+        local nx, ny = cx + CLOCK_COS[i], cy + CLOCK_SIN[i]
         surface.DrawLine(px, py, nx, ny)
         px, py = nx, ny
     end
@@ -1335,10 +1433,9 @@ local function iconPing(x, y, col)
     local lp = LocalPlayer()
     local ping = IsValid(lp) and lp:Ping() or 0
     local lvl = (ping < 60 and 4) or (ping < 100 and 3) or (ping < 160 and 2) or 1
-    local heights = { 5, 8, 11, 14 }
     for i = 1, 4 do
         if i <= lvl then surface.SetDrawColor(col) else surface.SetDrawColor(col.r, col.g, col.b, 60) end
-        surface.DrawRect(x + (i - 1) * 4, y + 14 - heights[i], 3, heights[i])
+        surface.DrawRect(x + (i - 1) * 4, y + 14 - PING_HEIGHTS[i], 3, PING_HEIGHTS[i])
     end
 end
 

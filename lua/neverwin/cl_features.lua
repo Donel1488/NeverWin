@@ -256,10 +256,11 @@ do
 
     hook.Add("PostDrawTranslucentRenderables", "nw_sndesp_world", function(depth, sky, sky3d)
         if depth or sky3d then return end
-        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_sndesp") and cvarOn("cl_nw_sndesp_world")) then
+        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_sndesp")) then
             if #soundEsp.list > 0 then soundEsp.list = {} end
             return
         end
+        if not cvarOn("cl_nw_sndesp_world") then return end
 
         local l = soundEsp.list
         if #l == 0 then return end
@@ -372,10 +373,15 @@ do
             while S[1] and now - S[1].t > win do table.remove(S, 1) end
         end
 
-        if prev_pos and pos:DistToSqr(prev_pos) > 512 * 512 then
-            J = nil
+        if prev_pos then
+            local dx, dy, dz = pos.x - prev_pos.x, pos.y - prev_pos.y, pos.z - prev_pos.z
+            if (dx * dx + dy * dy + dz * dz) > 512 * 512 then
+                J = nil
+            end
+            prev_pos.x, prev_pos.y, prev_pos.z = pos.x, pos.y, pos.z
+        else
+            prev_pos = Vector(pos.x, pos.y, pos.z)
         end
-        prev_pos = Vector(pos.x, pos.y, pos.z)
 
         if ply:GetMoveType() ~= MOVETYPE_WALK or ply:WaterLevel() > 1 then
             J, was_ground, prev_speed = nil, ground, spd
@@ -439,7 +445,8 @@ do
             local fy = gy + gh - math.Clamp(p.v / vmax, 0, 1) * gh
             if px then
                 if p.g then
-                    surface.SetDrawColor(NW.skin.dim.r, NW.skin.dim.g, NW.skin.dim.b, 210)
+                    local dc = (NW.skin and NW.skin.dim) or color_white
+                    surface.SetDrawColor(dc.r, dc.g, dc.b, 210)
                 elseif pv and p.v > pv + 0.25 then
                     surface.SetDrawColor(88, 245, 132, 255)
                 elseif pv and p.v < pv - 0.25 then
@@ -453,7 +460,7 @@ do
             px, py, pv = fx, fy, p.v
         end
 
-        draw.SimpleText(tostring(vmax), "nw_ind_small", gx + 3, gy + 1, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        draw.SimpleText(tostring(vmax), "nw_ind_small", gx + 3, gy + 1, (NW.skin and NW.skin.dim) or color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
     end
 
     local syncGood = Color(120, 255, 140)
@@ -610,6 +617,12 @@ do
 
     local auraDiscCol = Color(255, 255, 255, 255)
     local auraVertCol = Color(255, 255, 255, 255)
+    local auraCol1    = Color(255, 255, 255, 255)
+    local auraCol2    = Color(255, 255, 255, 255)
+    local auraTmpCol  = Color(255, 255, 255, 255)
+    local auraTmpWht  = Color(255, 255, 255, 255)
+    local av0, av1, av2, av3 = Vector(0, 0, 0), Vector(0, 0, 0), Vector(0, 0, 0), Vector(0, 0, 0)
+    local avUp = Vector(0, 0, 1)
 
     hook.Add("PostDrawTranslucentRenderables", "nw_player_aura_3d", function(depth, sky, sky3d)
         if depth or sky3d then return end
@@ -628,15 +641,21 @@ do
         local R      = radius * pulse
 
         local r1, g1, b1, r2, g2, b2 = getAuraColors()
-        local col1 = Color(r1, g1, b1, math.floor(alpha))
-        local col2 = Color(r2, g2, b2, math.floor(alpha * 0.75))
+        local col1, col2 = auraCol1, auraCol2
+        col1.r, col1.g, col1.b, col1.a = r1, g1, b1, math.floor(alpha)
+        col2.r, col2.g, col2.b, col2.a = r2, g2, b2, math.floor(alpha * 0.75)
 
-        local base = ply:GetPos() + Vector(0, 0, 2)
+        local pPos = ply:GetPos()
+        local bx, by, bz = pPos.x, pPos.y, pPos.z + 2
 
         if not auraGlowMat:IsError() then
             render.SetMaterial(auraGlowMat)
-            render.DrawQuadEasy(base + Vector(0, 0, 1), Vector(0, 0, 1), R * 2.5, R * 2.5, Color(r1, g1, b1, math.floor(alpha * 0.42)), 0)
-            render.DrawQuadEasy(base + Vector(0, 0, 1.5), Vector(0, 0, 1), R * 1.5, R * 1.5, Color(r2, g2, b2, math.floor(alpha * 0.35)), 0)
+            av0.x, av0.y, av0.z = bx, by, bz + 1
+            auraTmpCol.r, auraTmpCol.g, auraTmpCol.b, auraTmpCol.a = r1, g1, b1, math.floor(alpha * 0.42)
+            render.DrawQuadEasy(av0, avUp, R * 2.5, R * 2.5, auraTmpCol, 0)
+            av0.z = bz + 1.5
+            auraTmpCol.r, auraTmpCol.g, auraTmpCol.b, auraTmpCol.a = r2, g2, b2, math.floor(alpha * 0.35)
+            render.DrawQuadEasy(av0, avUp, R * 1.5, R * 1.5, auraTmpCol, 0)
         end
 
         render.SetColorMaterial()
@@ -650,18 +669,20 @@ do
                 local ba = math.floor(alpha * 0.22 * (t1 ^ 1.4))
                 local br, bg, bb = Lerp(t1, r2, r1), Lerp(t1, g2, g1), Lerp(t1, b2, b1)
                 for i = 0, AURA_STEPS - 1 do
-                    local p00 = base + Vector(aCos[i] * rad0,     aSin[i] * rad0,     0)
-                    local p01 = base + Vector(aCos[i] * rad1,     aSin[i] * rad1,     0)
-                    local p11 = base + Vector(aCos[i + 1] * rad1, aSin[i + 1] * rad1, 0)
-                    local p10 = base + Vector(aCos[i + 1] * rad0, aSin[i + 1] * rad0, 0)
-                    mesh.Position(p00); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p01); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p11); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p10); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p10); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p11); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p01); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
-                    mesh.Position(p00); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    local c0, s0 = aCos[i], aSin[i]
+                    local c1, s1 = aCos[i + 1], aSin[i + 1]
+                    av0.x, av0.y, av0.z = bx + c0 * rad0, by + s0 * rad0, bz
+                    av1.x, av1.y, av1.z = bx + c0 * rad1, by + s0 * rad1, bz
+                    av2.x, av2.y, av2.z = bx + c1 * rad1, by + s1 * rad1, bz
+                    av3.x, av3.y, av3.z = bx + c1 * rad0, by + s1 * rad0, bz
+                    mesh.Position(av0); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av1); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av2); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av3); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av3); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av2); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av1); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
+                    mesh.Position(av0); mesh.Color(br, bg, bb, ba); mesh.AdvanceVertex()
                 end
             end
             mesh.End()
@@ -673,12 +694,14 @@ do
                 auraDiscCol.r, auraDiscCol.g, auraDiscCol.b = Lerp(t1, r2, r1), Lerp(t1, g2, g1), Lerp(t1, b2, b1)
                 auraDiscCol.a = math.floor(alpha * 0.22 * (t1 ^ 1.4))
                 for i = 0, AURA_STEPS - 1 do
-                    local p00 = base + Vector(aCos[i] * rad0,     aSin[i] * rad0,     0)
-                    local p01 = base + Vector(aCos[i] * rad1,     aSin[i] * rad1,     0)
-                    local p11 = base + Vector(aCos[i + 1] * rad1, aSin[i + 1] * rad1, 0)
-                    local p10 = base + Vector(aCos[i + 1] * rad0, aSin[i + 1] * rad0, 0)
-                    render.DrawQuad(p00, p01, p11, p10, auraDiscCol)
-                    render.DrawQuad(p10, p11, p01, p00, auraDiscCol)
+                    local c0, s0 = aCos[i], aSin[i]
+                    local c1, s1 = aCos[i + 1], aSin[i + 1]
+                    av0.x, av0.y, av0.z = bx + c0 * rad0, by + s0 * rad0, bz
+                    av1.x, av1.y, av1.z = bx + c0 * rad1, by + s0 * rad1, bz
+                    av2.x, av2.y, av2.z = bx + c1 * rad1, by + s1 * rad1, bz
+                    av3.x, av3.y, av3.z = bx + c1 * rad0, by + s1 * rad0, bz
+                    render.DrawQuad(av0, av1, av2, av3, auraDiscCol)
+                    render.DrawQuad(av3, av2, av1, av0, auraDiscCol)
                 end
             end
         end
@@ -690,25 +713,27 @@ do
         end
 
         if style == 0 then
+            auraTmpCol.r, auraTmpCol.g, auraTmpCol.b, auraTmpCol.a = r1, g1, b1, math.floor(alpha * 0.32)
+            av0.z = bz + 1
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                local p = base + Vector(aCos[i] * R, aSin[i] * R, 1)
-                render.AddBeam(p, 10, i / AURA_STEPS, Color(r1, g1, b1, math.floor(alpha * 0.32)))
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 10, i / AURA_STEPS, auraTmpCol)
             end
             render.EndBeam()
 
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                local p = base + Vector(aCos[i] * R, aSin[i] * R, 1)
-                render.AddBeam(p, 3.5, i / AURA_STEPS, col1)
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 3.5, i / AURA_STEPS, col1)
             end
             render.EndBeam()
 
             local innerR = R * 0.68
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                local p = base + Vector(aCos[i] * innerR, aSin[i] * innerR, 1)
-                render.AddBeam(p, 2.2, i / AURA_STEPS, col2)
+                av0.x, av0.y = bx + aCos[i] * innerR, by + aSin[i] * innerR
+                render.AddBeam(av0, 2.2, i / AURA_STEPS, col2)
             end
             render.EndBeam()
 
@@ -717,13 +742,15 @@ do
             local rot2 = -math.rad((now * speed * 1.3) % 360)
             local segs = 8
             local span = (math.pi * 2 / segs) * 0.62
+            av0.z = bz + 1.5
 
             for k = 0, segs - 1 do
                 local a0 = rot1 + (k / segs) * math.pi * 2
                 render.StartBeam(7)
                 for s = 0, 6 do
                     local a = a0 + (s / 6) * span
-                    render.AddBeam(base + Vector(math.cos(a) * R, math.sin(a) * R, 1.5), 4.5, s / 6, col1)
+                    av0.x, av0.y = bx + math.cos(a) * R, by + math.sin(a) * R
+                    render.AddBeam(av0, 4.5, s / 6, col1)
                 end
                 render.EndBeam()
 
@@ -732,7 +759,8 @@ do
                 render.StartBeam(7)
                 for s = 0, 6 do
                     local a = b0 + (s / 6) * span
-                    render.AddBeam(base + Vector(math.cos(a) * rIn, math.sin(a) * rIn, 1.5), 3.2, s / 6, col2)
+                    av0.x, av0.y = bx + math.cos(a) * rIn, by + math.sin(a) * rIn
+                    render.AddBeam(av0, 3.2, s / 6, col2)
                 end
                 render.EndBeam()
             end
@@ -742,11 +770,15 @@ do
             for w = 0, 2 do
                 local frac = (now * rate + w / 3) % 1
                 local wr   = R * (0.18 + 0.95 * frac)
-                local wa   = math.floor(alpha * (1 - frac) ^ 1.3)
-                local wc   = Color(Lerp(frac, r1, r2), Lerp(frac, g1, g2), Lerp(frac, b1, b2), wa)
+                auraTmpCol.r = Lerp(frac, r1, r2)
+                auraTmpCol.g = Lerp(frac, g1, g2)
+                auraTmpCol.b = Lerp(frac, b1, b2)
+                auraTmpCol.a = math.floor(alpha * (1 - frac) ^ 1.3)
+                av0.z = bz + 1 + frac * 4
                 render.StartBeam(AURA_STEPS + 1)
                 for i = 0, AURA_STEPS do
-                    render.AddBeam(base + Vector(aCos[i] * wr, aSin[i] * wr, 1 + frac * 4), 4.5 * (1 - frac * 0.5), i / AURA_STEPS, wc)
+                    av0.x, av0.y = bx + aCos[i] * wr, by + aSin[i] * wr
+                    render.AddBeam(av0, 4.5 * (1 - frac * 0.5), i / AURA_STEPS, auraTmpCol)
                 end
                 render.EndBeam()
             end
@@ -757,8 +789,8 @@ do
             for tier = 0, tiers - 1 do
                 local t0 = tier / tiers
                 local t1 = (tier + 1) / tiers
-                local z0 = height * t0
-                local z1 = height * t1
+                local z0 = bz + height * t0
+                local z1 = bz + height * t1
                 local fade0 = (1 - t0) ^ 1.5
                 local a0 = math.floor(alpha * 0.38 * fade0)
                 local lr = Lerp(t0, r1, r2)
@@ -772,61 +804,75 @@ do
                         local ug = Lerp(t1, g1, g2)
                         local ub = Lerp(t1, b1, b2)
                         for i = 0, AURA_STEPS - 1 do
-                            local b0 = base + Vector(aCos[i] * R,     aSin[i] * R,     z0)
-                            local b1p = base + Vector(aCos[i + 1] * R, aSin[i + 1] * R, z0)
-                            local tp1 = base + Vector(aCos[i + 1] * R, aSin[i + 1] * R, z1)
-                            local tp0 = base + Vector(aCos[i] * R,     aSin[i] * R,     z1)
-                            mesh.Position(b0);  mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
-                            mesh.Position(tp0); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
-                            mesh.Position(tp1); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
-                            mesh.Position(b1p); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
-                            mesh.Position(b1p); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
-                            mesh.Position(tp1); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
-                            mesh.Position(tp0); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
-                            mesh.Position(b0);  mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
+                            local rx0, ry0 = bx + aCos[i] * R, by + aSin[i] * R
+                            local rx1, ry1 = bx + aCos[i + 1] * R, by + aSin[i + 1] * R
+                            av0.x, av0.y, av0.z = rx0, ry0, z0
+                            av1.x, av1.y, av1.z = rx1, ry1, z0
+                            av2.x, av2.y, av2.z = rx1, ry1, z1
+                            av3.x, av3.y, av3.z = rx0, ry0, z1
+                            mesh.Position(av0); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
+                            mesh.Position(av3); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
+                            mesh.Position(av2); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
+                            mesh.Position(av1); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
+                            mesh.Position(av1); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
+                            mesh.Position(av2); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
+                            mesh.Position(av3); mesh.Color(ur, ug, ub, a1); mesh.AdvanceVertex()
+                            mesh.Position(av0); mesh.Color(lr, lg, lb, a0); mesh.AdvanceVertex()
                         end
                         mesh.End()
                     else
                         auraVertCol.r, auraVertCol.g, auraVertCol.b, auraVertCol.a = lr, lg, lb, math.floor(a0 * 0.6)
                         for i = 0, AURA_STEPS - 1 do
-                            local b0 = base + Vector(aCos[i] * R,     aSin[i] * R,     z0)
-                            local b1p = base + Vector(aCos[i + 1] * R, aSin[i + 1] * R, z0)
-                            local tp1 = base + Vector(aCos[i + 1] * R, aSin[i + 1] * R, z1)
-                            local tp0 = base + Vector(aCos[i] * R,     aSin[i] * R,     z1)
-                            render.DrawQuad(b0, tp0, tp1, b1p, auraVertCol)
-                            render.DrawQuad(b1p, tp1, tp0, b0, auraVertCol)
+                            local rx0, ry0 = bx + aCos[i] * R, by + aSin[i] * R
+                            local rx1, ry1 = bx + aCos[i + 1] * R, by + aSin[i + 1] * R
+                            av0.x, av0.y, av0.z = rx0, ry0, z0
+                            av1.x, av1.y, av1.z = rx1, ry1, z0
+                            av2.x, av2.y, av2.z = rx1, ry1, z1
+                            av3.x, av3.y, av3.z = rx0, ry0, z1
+                            render.DrawQuad(av0, av3, av2, av1, auraVertCol)
+                            render.DrawQuad(av1, av2, av3, av0, auraVertCol)
                         end
                     end
                 end
             end
             if not auraBeamMat:IsError() then render.SetMaterial(auraBeamMat) end
+            av0.z = bz + 1
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                render.AddBeam(base + Vector(aCos[i] * R, aSin[i] * R, 1), 4, i / AURA_STEPS, col1)
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 4, i / AURA_STEPS, col1)
             end
             render.EndBeam()
 
-            local waveZ = height * (0.5 + 0.45 * math.sin(now * 2.5))
+            local waveZ = bz + height * (0.5 + 0.45 * math.sin(now * 2.5))
+            av0.z = waveZ
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                render.AddBeam(base + Vector(aCos[i] * R, aSin[i] * R, waveZ), 3, i / AURA_STEPS, col2)
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 3, i / AURA_STEPS, col2)
             end
             render.EndBeam()
 
         elseif style == 4 then
+            av0.z = bz + 1.5
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                render.AddBeam(base + Vector(aCos[i] * R, aSin[i] * R, 1.5), 3.8, i / AURA_STEPS, col1)
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 3.8, i / AURA_STEPS, col1)
             end
             render.EndBeam()
 
             local rot = math.rad((now * speed) % 360)
+            av0.z = bz + 2
+            local triR = R * 0.96
             for tri = 0, 1 do
                 local off = rot + tri * (math.pi / 3)
+                local ctri = tri == 0 and col1 or col2
                 render.StartBeam(4)
                 for k = 0, 3 do
                     local a = off + (k % 3) * (math.pi * 2 / 3)
-                    render.AddBeam(base + Vector(math.cos(a) * R * 0.96, math.sin(a) * R * 0.96, 2), 3, k / 3, tri == 0 and col1 or col2)
+                    av0.x, av0.y = bx + math.cos(a) * triR, by + math.sin(a) * triR
+                    render.AddBeam(av0, 3, k / 3, ctri)
                 end
                 render.EndBeam()
             end
@@ -834,25 +880,27 @@ do
         elseif style == 5 then
             local rot = math.rad((now * speed * 1.4) % 360)
             local orbs = 6
+            auraTmpWht.a = math.floor(alpha)
             for k = 0, orbs - 1 do
                 local a = rot + (k / orbs) * math.pi * 2
                 local oz = 10 + math.sin(now * 3.2 + k * 1.05) * (height * 0.42)
-                local ox = base.x + math.cos(a) * R
-                local oy = base.y + math.sin(a) * R
-                local head = Vector(ox, oy, base.z + oz)
+                av1.x, av1.y, av1.z = bx + math.cos(a) * R, by + math.sin(a) * R, bz + oz
                 local colOrb = (k % 2 == 0) and col1 or col2
+                auraTmpCol.r, auraTmpCol.g, auraTmpCol.b = colOrb.r, colOrb.g, colOrb.b
                 render.StartBeam(8)
                 for s = 0, 7 do
                     local ta = a - (s / 7) * 0.55
                     local tz = 10 + math.sin(now * 3.2 - (s / 7) * 0.45 + k * 1.05) * (height * 0.42)
-                    local tp = Vector(base.x + math.cos(ta) * R, base.y + math.sin(ta) * R, base.z + tz)
-                    render.AddBeam(tp, 4.2 * (1 - s / 8), s / 7, Color(colOrb.r, colOrb.g, colOrb.b, math.floor(alpha * (1 - s / 8))))
+                    av0.x, av0.y, av0.z = bx + math.cos(ta) * R, by + math.sin(ta) * R, bz + tz
+                    auraTmpCol.a = math.floor(alpha * (1 - s / 8))
+                    render.AddBeam(av0, 4.2 * (1 - s / 8), s / 7, auraTmpCol)
                 end
                 render.EndBeam()
                 if not auraGlowMat:IsError() then
                     render.SetMaterial(auraGlowMat)
-                    render.DrawSprite(head, 16, 16, Color(colOrb.r, colOrb.g, colOrb.b, math.floor(alpha)))
-                    render.DrawSprite(head, 7, 7, Color(255, 255, 255, math.floor(alpha)))
+                    auraTmpCol.a = auraTmpWht.a
+                    render.DrawSprite(av1, 16, 16, auraTmpCol)
+                    render.DrawSprite(av1, 7, 7, auraTmpWht)
                     if not auraBeamMat:IsError() then render.SetMaterial(auraBeamMat) end
                 end
             end
@@ -860,13 +908,13 @@ do
         elseif style == 6 then
             local rot = math.rad((now * speed * 1.15) % 360)
             local iceR, iceG, iceB = Lerp(0.55, r1, 175), Lerp(0.55, g1, 224), Lerp(0.55, b1, 255)
-            local iceCol = Color(iceR, iceG, iceB, math.floor(alpha * 0.92))
-            local frostCol = Color(225, 244, 255, math.floor(alpha * 0.6))
 
+            auraTmpCol.r, auraTmpCol.g, auraTmpCol.b, auraTmpCol.a = iceR, iceG, iceB, math.floor(alpha * 0.35)
+            av0.z = bz + 1.5
             render.StartBeam(AURA_STEPS + 1)
             for i = 0, AURA_STEPS do
-                local p = base + Vector(aCos[i] * R, aSin[i] * R, 1.5)
-                render.AddBeam(p, 5.5, i / AURA_STEPS, Color(iceR, iceG, iceB, math.floor(alpha * 0.35)))
+                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
+                render.AddBeam(av0, 5.5, i / AURA_STEPS, auraTmpCol)
             end
             render.EndBeam()
 
@@ -880,24 +928,26 @@ do
                     local sr = R * (1.0 - frac * 0.25)
                     local sz = 2 + frac * height
                     local aFade = math.sin(frac * math.pi)
-                    render.AddBeam(base + Vector(math.cos(a) * sr, math.sin(a) * sr, sz), 3.2 * aFade + 0.8, frac,
-                        Color(iceCol.r, iceCol.g, iceCol.b, math.floor(alpha * 0.8 * aFade)))
+                    av0.x, av0.y, av0.z = bx + math.cos(a) * sr, by + math.sin(a) * sr, bz + sz
+                    auraTmpCol.a = math.floor(alpha * 0.8 * aFade)
+                    render.AddBeam(av0, 3.2 * aFade + 0.8, frac, auraTmpCol)
                 end
                 render.EndBeam()
             end
 
             if not auraSnowMat:IsError() then
                 render.SetMaterial(auraSnowMat)
+                auraTmpCol.r, auraTmpCol.g, auraTmpCol.b = 225, 244, 255
                 local flakes = 18
                 for k = 1, flakes do
                     local cycle = (now * (0.28 + (k % 4) * 0.05) + k * 0.19) % 1
                     local a = rot * (k % 2 == 0 and 1.2 or -0.95) + k * 0.65 + cycle * 2.5
                     local fr = R * (0.45 + 0.58 * ((k * 37 % 100) / 100))
                     local fz = 3 + cycle * (height + 16)
-                    local fa = math.floor(alpha * math.sin(cycle * math.pi))
+                    auraTmpCol.a = math.floor(alpha * math.sin(cycle * math.pi))
                     local fsz = 6 + (k % 4) * 2.2
-                    render.DrawSprite(base + Vector(math.cos(a) * fr, math.sin(a) * fr, fz), fsz, fsz,
-                        Color(frostCol.r, frostCol.g, frostCol.b, fa))
+                    av0.x, av0.y, av0.z = bx + math.cos(a) * fr, by + math.sin(a) * fr, bz + fz
+                    render.DrawSprite(av0, fsz, fsz, auraTmpCol)
                 end
             end
         end
@@ -905,6 +955,10 @@ do
 end
 
 do
+    local SPREAD_METHODS = { "GetCone", "GetSpread", "GetPrimaryCone" }
+    local PRIMARY_SPREAD_KEYS = { "Spread", "Cone", "Accuracy", "SpreadMin" }
+    local WEP_SPREAD_KEYS = { "CurrentSpread", "Spread", "Cone", "PrimarySpread" }
+
     local HL2_SPREAD = {
         weapon_pistol    = 0.015,
         weapon_smg1      = 0.04362,
@@ -961,7 +1015,7 @@ do
         local curCone = extractNum(wep.CurCone)
         if curCone then return curCone, true end
 
-        for _, fn in ipairs({ "GetCone", "GetSpread", "GetPrimaryCone" }) do
+        for _, fn in ipairs(SPREAD_METHODS) do
             if isfunction(wep[fn]) then
                 local ok, res = pcall(wep[fn], wep)
                 local n = ok and extractNum(res)
@@ -971,13 +1025,13 @@ do
 
         local p = wep.Primary
         if istable(p) then
-            for _, k in ipairs({ "Spread", "Cone", "Accuracy", "SpreadMin" }) do
+            for _, k in ipairs(PRIMARY_SPREAD_KEYS) do
                 local n = extractNum(p[k])
                 if n then return n, false end
             end
         end
 
-        for _, k in ipairs({ "CurrentSpread", "Spread", "Cone", "PrimarySpread" }) do
+        for _, k in ipairs(WEP_SPREAD_KEYS) do
             local n = extractNum(wep[k])
             if n then return n, false end
         end
@@ -1407,9 +1461,11 @@ do
 
     local lastAutoFrame, lastAutoActive, lastAutoWep = -1, nil, nil
     local function syncScopeFast()
+        local ovr = cvarInt("cl_nw_scope_overlay", 0)
+        if ovr <= 0 and lastAutoActive == false then return end
         local active = (not (NW.isPanic and NW.isPanic()))
             and cvarOn("cl_weapon_master_active")
-            and cvarInt("cl_nw_scope_overlay", 0) > 0
+            and ovr > 0
         local lp = LocalPlayer and LocalPlayer()
         local wep = IsValid(lp) and lp.GetActiveWeapon and lp:GetActiveWeapon() or nil
         local frame = FrameNumber and FrameNumber() or -1
@@ -1651,14 +1707,14 @@ do
 
     hook.Add("PostDrawTranslucentRenderables", "nw_autopeek_marker", function(depth, sky, sky3d)
         if depth or sky3d or (NW.isPanic and NW.isPanic()) then return end
-        local pk = moveTools.peek
+        local pk = moveTools and moveTools.peek
         if not (pk and pk.pos and cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_autopeek") and cvarOn("cl_nw_autopeek_marker")) then return end
 
         local style = cvarInt("cl_nw_autopeek_style", 1)
         local base = pk.pos + Vector(0, 0, 2.5)
 
         if style == 0 then
-            local c = NW.skin.accent
+            local c = (NW.skin and NW.skin.accent) or color_white
             local col = Color(c.r, c.g, c.b, pk.back and 255 or 170)
             render.SetMaterial(mat)
             cam.IgnoreZ(true)
@@ -1767,11 +1823,12 @@ end
 local GHOST_MAT = Material("models/debug/debugwhite")
 
 do
-    local ghost
+    local ghost, ghostBgMdl, ghostBgList
 
     local function kill_ghost()
         if IsValid(ghost) then ghost:Remove() end
         ghost = nil
+        ghostBgMdl, ghostBgList = nil, nil
     end
 
     hook.Add("ShutDown", "nw_aa_ghost_shutdown", kill_ghost)
@@ -1800,7 +1857,11 @@ do
         if ghost.SetSkin and ply.GetSkin then ghost:SetSkin(ply:GetSkin() or 0) end
         if ghost.SetModelScale and ply.GetModelScale then ghost:SetModelScale(ply:GetModelScale() or 1, 0) end
         if ply.GetBodyGroups and ply.GetBodygroup and ghost.SetBodygroup then
-            for _, bg in ipairs(ply:GetBodyGroups() or {}) do
+            if ghostBgMdl ~= mdl then
+                ghostBgMdl = mdl
+                ghostBgList = ply:GetBodyGroups() or {}
+            end
+            for _, bg in ipairs(ghostBgList) do
                 if bg and bg.id then ghost:SetBodygroup(bg.id, ply:GetBodygroup(bg.id)) end
             end
         end
@@ -1825,7 +1886,7 @@ do
         render.SetBlend(math.Clamp(cvarInt("cl_nw_aa_ghost_alpha", 45), 5, 100) / 100)
         render.SetColorModulation(cvarInt("cl_nw_aa_ghost_r", 124) / 255, cvarInt("cl_nw_aa_ghost_g", 92) / 255, cvarInt("cl_nw_aa_ghost_b", 255) / 255)
         render.MaterialOverride(GHOST_MAT)
-        ghost:DrawModel()
+        pcall(ghost.DrawModel, ghost)
         render.MaterialOverride()
         render.SetColorModulation(1, 1, 1)
         render.SetBlend(1)
@@ -2071,37 +2132,81 @@ do
             end
 
             render.SetColorMaterial()
-            for i = 1, count do
-                local d = drops[i]
-                local ph = d.ph or 0
-                local rspd = d.rspd or 2.0
-                local sz = d.sz or 3.4
-                local ci = d.ci or 1
+            if mesh and mesh.Begin then
+                mesh.Begin(MATERIAL_QUADS, count * 2)
+                for i = 1, count do
+                    local d = drops[i]
+                    local ph = d.ph or 0
+                    local rspd = d.rspd or 2.0
+                    local sz = d.sz or 3.4
+                    local ci = d.ci or 1
 
-                d.z = d.z - (fall * d.v + math.sin(now * 2.2 + ph) * 10) * dt
-                d.x = d.x + (wind * 1.15 + math.sin(now * 1.7 + ph) * 32) * dt
-                d.y = d.y + (wind * 0.55 + math.cos(now * 1.4 + ph) * 28) * dt
+                    d.z = d.z - (fall * d.v + math.sin(now * 2.2 + ph) * 10) * dt
+                    d.x = d.x + (wind * 1.15 + math.sin(now * 1.7 + ph) * 32) * dt
+                    d.y = d.y + (wind * 0.55 + math.cos(now * 1.4 + ph) * 28) * dt
 
-                d.x = cx + ((d.x - cx + R) % (2 * R)) - R
-                d.y = cy + ((d.y - cy + R) % (2 * R)) - R
-                d.z = cz + ZMIN + ((d.z - cz - ZMIN) % H)
+                    d.x = cx + ((d.x - cx + R) % (2 * R)) - R
+                    d.y = cy + ((d.y - cy + R) % (2 * R)) - R
+                    d.z = cz + ZMIN + ((d.z - cz - ZMIN) % H)
 
-                local ang1 = now * rspd + ph
-                local ang2 = now * (rspd * 0.75) + ph * 1.3
-                local c1, s1 = math.cos(ang1), math.sin(ang1)
-                local c2, s2 = math.cos(ang2), math.sin(ang2)
+                    local ang1 = now * rspd + ph
+                    local ang2 = now * (rspd * 0.75) + ph * 1.3
+                    local c1, s1 = math.cos(ang1), math.sin(ang1)
+                    local c2, s2 = math.cos(ang2), math.sin(ang2)
 
-                local ux, uy, uz = c1 * sz * 1.35, s1 * sz * 1.35, s2 * sz * 0.85
-                local vx, vy, vz = -s1 * c2 * sz * 0.78, c1 * c2 * sz * 0.78, c2 * sz * 0.65
+                    local ux, uy, uz = c1 * sz * 1.35, s1 * sz * 1.35, s2 * sz * 0.85
+                    local vx, vy, vz = -s1 * c2 * sz * 0.78, c1 * c2 * sz * 0.78, c2 * sz * 0.65
 
-                v1.x, v1.y, v1.z = d.x + ux, d.y + uy, d.z + uz
-                v2.x, v2.y, v2.z = d.x + vx, d.y + vy, d.z + vz
-                v3.x, v3.y, v3.z = d.x - ux * 0.85, d.y - uy * 0.85, d.z - uz * 0.85
-                v4.x, v4.y, v4.z = d.x - vx, d.y - vy, d.z - vz
+                    v1.x, v1.y, v1.z = d.x + ux, d.y + uy, d.z + uz
+                    v2.x, v2.y, v2.z = d.x + vx, d.y + vy, d.z + vz
+                    v3.x, v3.y, v3.z = d.x - ux * 0.85, d.y - uy * 0.85, d.z - uz * 0.85
+                    v4.x, v4.y, v4.z = d.x - vx, d.y - vy, d.z - vz
 
-                local pcol = sakColMain[ci]
-                render.DrawQuad(v1, v2, v3, v4, pcol)
-                render.DrawQuad(v4, v3, v2, v1, pcol)
+                    local pcol = sakColMain[ci]
+                    local pr, pg, pb, pa = pcol.r, pcol.g, pcol.b, pcol.a
+                    mesh.Position(v1); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v2); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v3); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v4); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v4); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v3); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v2); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                    mesh.Position(v1); mesh.Color(pr, pg, pb, pa); mesh.AdvanceVertex()
+                end
+                mesh.End()
+            else
+                for i = 1, count do
+                    local d = drops[i]
+                    local ph = d.ph or 0
+                    local rspd = d.rspd or 2.0
+                    local sz = d.sz or 3.4
+                    local ci = d.ci or 1
+
+                    d.z = d.z - (fall * d.v + math.sin(now * 2.2 + ph) * 10) * dt
+                    d.x = d.x + (wind * 1.15 + math.sin(now * 1.7 + ph) * 32) * dt
+                    d.y = d.y + (wind * 0.55 + math.cos(now * 1.4 + ph) * 28) * dt
+
+                    d.x = cx + ((d.x - cx + R) % (2 * R)) - R
+                    d.y = cy + ((d.y - cy + R) % (2 * R)) - R
+                    d.z = cz + ZMIN + ((d.z - cz - ZMIN) % H)
+
+                    local ang1 = now * rspd + ph
+                    local ang2 = now * (rspd * 0.75) + ph * 1.3
+                    local c1, s1 = math.cos(ang1), math.sin(ang1)
+                    local c2, s2 = math.cos(ang2), math.sin(ang2)
+
+                    local ux, uy, uz = c1 * sz * 1.35, s1 * sz * 1.35, s2 * sz * 0.85
+                    local vx, vy, vz = -s1 * c2 * sz * 0.78, c1 * c2 * sz * 0.78, c2 * sz * 0.65
+
+                    v1.x, v1.y, v1.z = d.x + ux, d.y + uy, d.z + uz
+                    v2.x, v2.y, v2.z = d.x + vx, d.y + vy, d.z + vz
+                    v3.x, v3.y, v3.z = d.x - ux * 0.85, d.y - uy * 0.85, d.z - uz * 0.85
+                    v4.x, v4.y, v4.z = d.x - vx, d.y - vy, d.z - vz
+
+                    local pcol = sakColMain[ci]
+                    render.DrawQuad(v1, v2, v3, v4, pcol)
+                    render.DrawQuad(v4, v3, v2, v1, pcol)
+                end
             end
 
             render.SetMaterial(mat_snow)
@@ -2186,12 +2291,12 @@ do
         local bgCol = NW.LerpColor(fill * 0.72, ksBgOff, ksBgOn)
         draw.RoundedBox(rad, x, y, w, h, bgCol)
 
-        local txtCol = NW.LerpColor(fill, NW.skin.text or color_white, color_white)
+        local txtCol = NW.LerpColor(fill, (NW.skin and NW.skin.text) or color_white, color_white)
         local mainFont = scale < 0.85 and "nw_ui_small" or "nw_wmark_font"
         local subFont  = scale < 0.85 and "nw_ind_small" or "nw_ui_small"
         if sublabel then
             draw.SimpleText(label, mainFont, x + w / 2, y + h * 0.36, txtCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
-            draw.SimpleText(sublabel, subFont, x + w / 2, y + h * 0.73, NW.LerpColor(fill, NW.skin.dim or color_white, color_white), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            draw.SimpleText(sublabel, subFont, x + w / 2, y + h * 0.73, NW.LerpColor(fill, (NW.skin and NW.skin.dim) or color_white, color_white), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         else
             draw.SimpleText(label, mainFont, x + w / 2, y + h / 2, txtCol, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
@@ -2386,6 +2491,10 @@ do
         if n < 2 then return end
 
         local r1, g1, b1, r2, g2, b2 = getTrailColors()
+        local trailCol = Color(255, 255, 255, 255)
+        local trailWht = Color(255, 255, 255, 255)
+        local trailPos = Vector(0, 0, 0)
+        local trailPosA, trailPosB = Vector(0, 0, 0), Vector(0, 0, 0)
 
         if style == 0 then
             if not trailBeamMat:IsError() then render.SetMaterial(trailBeamMat) else render.SetColorMaterial() end
@@ -2393,8 +2502,9 @@ do
             for i = 1, n do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(95 * (frac ^ 1.4)))
-                render.AddBeam(p.pos, width * 2.1 * frac, i / n, c)
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                trailCol.a = math.floor(95 * (frac ^ 1.4))
+                render.AddBeam(p.pos, width * 2.1 * frac, i / n, trailCol)
             end
             render.EndBeam()
 
@@ -2402,8 +2512,9 @@ do
             for i = 1, n do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(245 * (frac ^ 1.2)))
-                render.AddBeam(p.pos, width * frac, i / n, c)
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                trailCol.a = math.floor(245 * (frac ^ 1.2))
+                render.AddBeam(p.pos, width * frac, i / n, trailCol)
             end
             render.EndBeam()
 
@@ -2411,7 +2522,8 @@ do
             for i = 1, n do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                render.AddBeam(p.pos, width * 0.32 * frac, i / n, Color(255, 255, 255, math.floor(190 * (frac ^ 1.5))))
+                trailWht.a = math.floor(190 * (frac ^ 1.5))
+                render.AddBeam(p.pos, width * 0.32 * frac, i / n, trailWht)
             end
             render.EndBeam()
 
@@ -2419,20 +2531,28 @@ do
             if not trailBeamMat:IsError() then render.SetMaterial(trailBeamMat) else render.SetColorMaterial() end
             local spread = 11
             for side = -1, 1, 2 do
+                local sOff = side * spread
                 render.StartBeam(n)
                 for i = 1, n do
                     local p = pts[i]
                     local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                    local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(235 * (frac ^ 1.25)))
-                    render.AddBeam(p.pos + p.right * (side * spread), width * 0.65 * frac, i / n, c)
+                    trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                    trailCol.a = math.floor(235 * (frac ^ 1.25))
+                    trailPos.x = p.pos.x + p.right.x * sOff
+                    trailPos.y = p.pos.y + p.right.y * sOff
+                    trailPos.z = p.pos.z + p.right.z * sOff
+                    render.AddBeam(trailPos, width * 0.65 * frac, i / n, trailCol)
                 end
                 render.EndBeam()
             end
             for i = 1, n, 3 do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(165 * frac))
-                render.DrawBeam(p.pos - p.right * spread, p.pos + p.right * spread, width * 0.35 * frac, 0, 1, c)
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                trailCol.a = math.floor(165 * frac)
+                trailPosA.x, trailPosA.y, trailPosA.z = p.pos.x - p.right.x * spread, p.pos.y - p.right.y * spread, p.pos.z - p.right.z * spread
+                trailPosB.x, trailPosB.y, trailPosB.z = p.pos.x + p.right.x * spread, p.pos.y + p.right.y * spread, p.pos.z + p.right.z * spread
+                render.DrawBeam(trailPosA, trailPosB, width * 0.35 * frac, 0, 1, trailCol)
             end
 
         elseif style == 2 then
@@ -2443,9 +2563,10 @@ do
                     local p = pts[i]
                     local age = now - p.t
                     local frac = 1 - math.Clamp(age / life, 0, 1)
-                    local pos = p.pos + Vector(0, 0, age * 12)
-                    local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(110 * frac))
-                    render.AddBeam(pos, width * 0.35 * frac, i / n, c)
+                    trailPos.x, trailPos.y, trailPos.z = p.pos.x, p.pos.y, p.pos.z + age * 12
+                    trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                    trailCol.a = math.floor(110 * frac)
+                    render.AddBeam(trailPos, width * 0.35 * frac, i / n, trailCol)
                 end
                 render.EndBeam()
             end
@@ -2455,11 +2576,15 @@ do
                     local p = pts[i]
                     local age = now - p.t
                     local frac = 1 - math.Clamp(age / life, 0, 1)
-                    local pos = p.pos + Vector(math.sin(now * 3 + i) * 3, math.cos(now * 3 + i) * 3, age * 12)
+                    trailPos.x = p.pos.x + math.sin(now * 3 + i) * 3
+                    trailPos.y = p.pos.y + math.cos(now * 3 + i) * 3
+                    trailPos.z = p.pos.z + age * 12
                     local sz = width * (0.9 + 0.5 * frac)
-                    local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(245 * (frac ^ 1.2)))
-                    render.DrawSprite(pos, sz * 1.8, sz * 1.8, c)
-                    render.DrawSprite(pos, sz * 0.65, sz * 0.65, Color(255, 255, 255, math.floor(220 * frac)))
+                    trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                    trailCol.a = math.floor(245 * (frac ^ 1.2))
+                    trailWht.a = math.floor(220 * frac)
+                    render.DrawSprite(trailPos, sz * 1.8, sz * 1.8, trailCol)
+                    render.DrawSprite(trailPos, sz * 0.65, sz * 0.65, trailWht)
                 end
             end
 
@@ -2469,11 +2594,15 @@ do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
                 local ringR = width * (0.65 + (1 - frac) * 1.15)
-                local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(225 * (frac ^ 1.3)))
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                trailCol.a = math.floor(225 * (frac ^ 1.3))
                 render.StartBeam(RING_SEGS + 1)
                 for k = 0, RING_SEGS do
-                    local rp = p.pos + p.right * (rCos[k] * ringR) + up * (rSin[k] * ringR + ringR * 0.5)
-                    render.AddBeam(rp, 2.8 * frac + 0.8, k / RING_SEGS, c)
+                    local rc, rs = rCos[k] * ringR, rSin[k] * ringR
+                    trailPos.x = p.pos.x + p.right.x * rc
+                    trailPos.y = p.pos.y + p.right.y * rc
+                    trailPos.z = p.pos.z + p.right.z * rc + rs + ringR * 0.5
+                    render.AddBeam(trailPos, 2.8 * frac + 0.8, k / RING_SEGS, trailCol)
                 end
                 render.EndBeam()
             end
@@ -2485,13 +2614,12 @@ do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
                 local shk = (i < n) and 1 or 0
-                local lpos = p.pos + Vector(
-                    p.jx * math.sin(now * 24 + i * 1.7) * shk,
-                    p.jy * math.cos(now * 22 + i * 1.3) * shk,
-                    p.jz * math.sin(now * 28 + i * 2.1) * shk
-                )
-                local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(250 * frac))
-                render.AddBeam(lpos, width * 0.55 * frac + 1, i / n, c)
+                trailPos.x = p.pos.x + p.jx * math.sin(now * 24 + i * 1.7) * shk
+                trailPos.y = p.pos.y + p.jy * math.cos(now * 22 + i * 1.3) * shk
+                trailPos.z = p.pos.z + p.jz * math.sin(now * 28 + i * 2.1) * shk
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                trailCol.a = math.floor(250 * frac)
+                render.AddBeam(trailPos, width * 0.55 * frac + 1, i / n, trailCol)
             end
             render.EndBeam()
             if not trailGlowMat:IsError() then
@@ -2499,8 +2627,9 @@ do
                 for i = 1, n, 3 do
                     local p = pts[i]
                     local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                    local c = Color(Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1), math.floor(210 * frac))
-                    render.DrawSprite(p.pos, width * 1.3 * frac, width * 1.3 * frac, c)
+                    trailCol.r, trailCol.g, trailCol.b = Lerp(frac, r2, r1), Lerp(frac, g2, g1), Lerp(frac, b2, b1)
+                    trailCol.a = math.floor(210 * frac)
+                    render.DrawSprite(p.pos, width * 1.3 * frac, width * 1.3 * frac, trailCol)
                 end
             end
 
@@ -2512,30 +2641,39 @@ do
             for i = 1, n do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                local c = Color(Lerp(frac, iceR2, iceR), Lerp(frac, iceG2, iceG), Lerp(frac, iceB2, iceB), math.floor(110 * (frac ^ 1.3)))
-                render.AddBeam(p.pos, width * 1.8 * frac, i / n, c)
+                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, iceR2, iceR), Lerp(frac, iceG2, iceG), Lerp(frac, iceB2, iceB)
+                trailCol.a = math.floor(110 * (frac ^ 1.3))
+                render.AddBeam(p.pos, width * 1.8 * frac, i / n, trailCol)
             end
             render.EndBeam()
 
+            trailWht.r, trailWht.g, trailWht.b = 235, 248, 255
             render.StartBeam(n)
             for i = 1, n do
                 local p = pts[i]
                 local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                render.AddBeam(p.pos, width * 0.45 * frac, i / n, Color(235, 248, 255, math.floor(210 * (frac ^ 1.2))))
+                trailWht.a = math.floor(210 * (frac ^ 1.2))
+                render.AddBeam(p.pos, width * 0.45 * frac, i / n, trailWht)
             end
             render.EndBeam()
 
             if not trailSnowMat:IsError() then
                 render.SetMaterial(trailSnowMat)
+                trailWht.r, trailWht.g, trailWht.b = 230, 245, 255
                 for i = 1, n, 2 do
                     local p = pts[i]
                     local age = math.Clamp((now - p.t) / life, 0, 1)
                     local frac = 1 - age
-                    local drift = p.right * (math.sin(now * 2.5 + i * 1.3) * (4 + age * 14))
-                        + up * (age * 16 + math.cos(now * 2.0 + i) * 3)
+                    local dx = math.sin(now * 2.5 + i * 1.3) * (4 + age * 14)
+                    local dz = age * 16 + math.cos(now * 2.0 + i) * 3
+                    trailPos.x = p.pos.x + p.right.x * dx
+                    trailPos.y = p.pos.y + p.right.y * dx
+                    trailPos.z = p.pos.z + p.right.z * dx + dz
                     local sz = math.max(5, width * 0.72) * (0.45 + 0.55 * frac)
-                    render.DrawSprite(p.pos + drift, sz, sz, Color(230, 245, 255, math.floor(235 * (frac ^ 1.1))))
+                    trailWht.a = math.floor(235 * (frac ^ 1.1))
+                    render.DrawSprite(trailPos, sz, sz, trailWht)
                 end
+                trailWht.r, trailWht.g, trailWht.b = 255, 255, 255
             end
         end
     end)
@@ -2618,122 +2756,165 @@ do
     local hatCol1 = Color(255, 255, 255, 255)
     local hatCol2 = Color(255, 255, 255, 255)
     local hatWht  = Color(255, 255, 255, 255)
+    local hatVec0, hatVec1, hatApex, hatHalo = Vector(0, 0, 0), Vector(0, 0, 0), Vector(0, 0, 0), Vector(0, 0, 0)
 
     local function drawHatGeometry(basePos, now, style, rad, height, fillA, lineScale, ribsOn, rot, r1, g1, b1, r2, g2, b2)
-        local apexPos = basePos + Vector(0, 0, height)
+        local bx, by, bz = basePos.x, basePos.y, basePos.z
+        hatApex.x, hatApex.y, hatApex.z = bx, by, bz + height
         lineScale = lineScale or 1
 
         if style == 0 then
             render.SetColorMaterial()
-            for i = 0, HAT_SEGS - 1 do
-                local a0 = (i / HAT_SEGS) * math.pi * 2 + rot
-                local a1 = ((i + 1) / HAT_SEGS) * math.pi * 2 + rot
-                local w = 0.5 + 0.5 * math.sin(a0)
-                local fc = Color(Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2), fillA)
-                local p0 = basePos + Vector(math.cos(a0) * rad, math.sin(a0) * rad, 0)
-                local p1 = basePos + Vector(math.cos(a1) * rad, math.sin(a1) * rad, 0)
-                render.DrawQuad(apexPos, p0, p1, apexPos, fc)
-                render.DrawQuad(apexPos, p1, p0, apexPos, fc)
+            if mesh and mesh.Begin and MATERIAL_TRIANGLES then
+                mesh.Begin(MATERIAL_TRIANGLES, HAT_SEGS * 2)
+                for i = 0, HAT_SEGS - 1 do
+                    local a0 = (i / HAT_SEGS) * math.pi * 2 + rot
+                    local a1 = ((i + 1) / HAT_SEGS) * math.pi * 2 + rot
+                    local w = 0.5 + 0.5 * math.sin(a0)
+                    local lr, lg, lb = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                    hatVec0.x, hatVec0.y, hatVec0.z = bx + math.cos(a0) * rad, by + math.sin(a0) * rad, bz
+                    hatVec1.x, hatVec1.y, hatVec1.z = bx + math.cos(a1) * rad, by + math.sin(a1) * rad, bz
+                    mesh.Position(hatApex); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                    mesh.Position(hatVec0); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                    mesh.Position(hatVec1); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                    mesh.Position(hatApex); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                    mesh.Position(hatVec1); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                    mesh.Position(hatVec0); mesh.Color(lr, lg, lb, fillA); mesh.AdvanceVertex()
+                end
+                mesh.End()
+            else
+                hatCol1.a = fillA
+                for i = 0, HAT_SEGS - 1 do
+                    local a0 = (i / HAT_SEGS) * math.pi * 2 + rot
+                    local a1 = ((i + 1) / HAT_SEGS) * math.pi * 2 + rot
+                    local w = 0.5 + 0.5 * math.sin(a0)
+                    hatCol1.r, hatCol1.g, hatCol1.b = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                    hatVec0.x, hatVec0.y, hatVec0.z = bx + math.cos(a0) * rad, by + math.sin(a0) * rad, bz
+                    hatVec1.x, hatVec1.y, hatVec1.z = bx + math.cos(a1) * rad, by + math.sin(a1) * rad, bz
+                    render.DrawQuad(hatApex, hatVec0, hatVec1, hatApex, hatCol1)
+                    render.DrawQuad(hatApex, hatVec1, hatVec0, hatApex, hatCol1)
+                end
             end
 
             if not hatBeamMat:IsError() then render.SetMaterial(hatBeamMat) else render.SetColorMaterial() end
+            hatCol1.a = math.floor(245 * lineScale)
+            hatVec0.z = bz
             render.StartBeam(HAT_SEGS + 1)
             for i = 0, HAT_SEGS do
                 local a = (i / HAT_SEGS) * math.pi * 2 + rot
                 local w = 0.5 + 0.5 * math.sin(a)
-                local rc = Color(Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2), math.floor(245 * lineScale))
-                local p = basePos + Vector(math.cos(a) * rad, math.sin(a) * rad, 0)
-                render.AddBeam(p, 2.6, i / HAT_SEGS, rc)
+                hatCol1.r, hatCol1.g, hatCol1.b = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                hatVec0.x, hatVec0.y = bx + math.cos(a) * rad, by + math.sin(a) * rad
+                render.AddBeam(hatVec0, 2.6, i / HAT_SEGS, hatCol1)
             end
             render.EndBeam()
 
             if ribsOn then
                 local ribCount = 12
+                hatCol1.a = math.floor(210 * lineScale)
                 for k = 0, ribCount - 1 do
                     local a = (k / ribCount) * math.pi * 2 + rot
                     local w = 0.5 + 0.5 * math.cos(a)
-                    local rc = Color(Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2), math.floor(210 * lineScale))
-                    local rp = basePos + Vector(math.cos(a) * rad, math.sin(a) * rad, 0)
-                    render.DrawBeam(apexPos, rp, 1.4, 0, 1, rc)
+                    hatCol1.r, hatCol1.g, hatCol1.b = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                    hatVec0.x, hatVec0.y = bx + math.cos(a) * rad, by + math.sin(a) * rad
+                    render.DrawBeam(hatApex, hatVec0, 1.4, 0, 1, hatCol1)
                 end
             end
 
             if not hatGlowMat:IsError() then
                 render.SetMaterial(hatGlowMat)
-                render.DrawSprite(apexPos, 10, 10, Color(r1, g1, b1, math.floor(220 * lineScale)))
-                render.DrawSprite(apexPos, 4, 4, Color(255, 255, 255, math.floor(240 * lineScale)))
+                hatCol1.r, hatCol1.g, hatCol1.b, hatCol1.a = r1, g1, b1, math.floor(220 * lineScale)
+                hatWht.a = math.floor(240 * lineScale)
+                render.DrawSprite(hatApex, 10, 10, hatCol1)
+                render.DrawSprite(hatApex, 4, 4, hatWht)
             end
 
         elseif style == 1 then
-            local haloZ = basePos + Vector(0, 0, height * 0.35)
+            local hz = bz + height * 0.35
+            hatHalo.x, hatHalo.y, hatHalo.z = bx, by, hz
             if not hatBeamMat:IsError() then render.SetMaterial(hatBeamMat) else render.SetColorMaterial() end
 
+            hatCol1.a = math.floor(120 * lineScale)
+            hatVec0.z = hz
             render.StartBeam(HAT_SEGS + 1)
             for i = 0, HAT_SEGS do
                 local a = (i / HAT_SEGS) * math.pi * 2 + rot
                 local w = 0.5 + 0.5 * math.sin(a)
-                local c = Color(Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2), math.floor(120 * lineScale))
-                local p = haloZ + Vector(math.cos(a) * rad, math.sin(a) * rad, 0)
-                render.AddBeam(p, 6.2, i / HAT_SEGS, c)
+                hatCol1.r, hatCol1.g, hatCol1.b = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                hatVec0.x, hatVec0.y = bx + math.cos(a) * rad, by + math.sin(a) * rad
+                render.AddBeam(hatVec0, 6.2, i / HAT_SEGS, hatCol1)
             end
             render.EndBeam()
 
+            hatCol1.a = math.floor(255 * lineScale)
             render.StartBeam(HAT_SEGS + 1)
             for i = 0, HAT_SEGS do
                 local a = (i / HAT_SEGS) * math.pi * 2 + rot
                 local w = 0.5 + 0.5 * math.sin(a)
-                local c = Color(Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2), math.floor(255 * lineScale))
-                local p = haloZ + Vector(math.cos(a) * rad, math.sin(a) * rad, 0)
-                render.AddBeam(p, 2.4, i / HAT_SEGS, c)
+                hatCol1.r, hatCol1.g, hatCol1.b = Lerp(w, r1, r2), Lerp(w, g1, g2), Lerp(w, b1, b2)
+                hatVec0.x, hatVec0.y = bx + math.cos(a) * rad, by + math.sin(a) * rad
+                render.AddBeam(hatVec0, 2.4, i / HAT_SEGS, hatCol1)
             end
             render.EndBeam()
 
+            hatWht.a = math.floor(195 * lineScale)
             render.StartBeam(HAT_SEGS + 1)
             for i = 0, HAT_SEGS do
                 local a = (i / HAT_SEGS) * math.pi * 2 - rot * 1.2
-                local p = haloZ + Vector(math.cos(a) * (rad * 0.72), math.sin(a) * (rad * 0.72), math.sin(a * 2 + now * 3) * 1.4)
-                render.AddBeam(p, 1.5, i / HAT_SEGS, Color(255, 255, 255, math.floor(195 * lineScale)))
+                hatVec0.x = bx + math.cos(a) * (rad * 0.72)
+                hatVec0.y = by + math.sin(a) * (rad * 0.72)
+                hatVec0.z = hz + math.sin(a * 2 + now * 3) * 1.4
+                render.AddBeam(hatVec0, 1.5, i / HAT_SEGS, hatWht)
             end
             render.EndBeam()
 
             if ribsOn and not hatGlowMat:IsError() then
                 render.SetMaterial(hatGlowMat)
+                hatCol1.r, hatCol1.g, hatCol1.b, hatCol1.a = r1, g1, b1, math.floor(235 * lineScale)
+                hatCol2.r, hatCol2.g, hatCol2.b, hatCol2.a = r2, g2, b2, math.floor(235 * lineScale)
+                hatWht.a = math.floor(255 * lineScale)
+                hatVec0.z = hz
                 for k = 0, 5 do
                     local a = (k / 6) * math.pi * 2 + rot * 1.5
-                    local op = haloZ + Vector(math.cos(a) * rad, math.sin(a) * rad, 0)
-                    local c = (k % 2 == 0) and Color(r1, g1, b1, math.floor(235 * lineScale)) or Color(r2, g2, b2, math.floor(235 * lineScale))
-                    render.DrawSprite(op, 9, 9, c)
-                    render.DrawSprite(op, 3.5, 3.5, Color(255, 255, 255, math.floor(255 * lineScale)))
+                    hatVec0.x, hatVec0.y = bx + math.cos(a) * rad, by + math.sin(a) * rad
+                    render.DrawSprite(hatVec0, 9, 9, (k % 2 == 0) and hatCol1 or hatCol2)
+                    render.DrawSprite(hatVec0, 3.5, 3.5, hatWht)
                 end
             end
 
         elseif style == 2 then
             local sides = 6
             if not hatBeamMat:IsError() then render.SetMaterial(hatBeamMat) else render.SetColorMaterial() end
+            hatCol1.r, hatCol1.g, hatCol1.b, hatCol1.a = r1, g1, b1, math.floor(245 * lineScale)
+            hatCol2.r, hatCol2.g, hatCol2.b, hatCol2.a = r2, g2, b2, math.floor(235 * lineScale)
             for ring = 1, 2 do
                 local rr = (ring == 1) and rad or (rad * 0.65)
                 local dir = (ring == 1) and 1 or -1.4
-                local zH = (ring == 1) and (height * 0.25) or (height * 0.55)
+                hatVec0.z = bz + ((ring == 1) and (height * 0.25) or (height * 0.55))
+                local c = (ring == 1) and hatCol1 or hatCol2
                 render.StartBeam(sides + 1)
                 for i = 0, sides do
                     local a = (i / sides) * math.pi * 2 + rot * dir
-                    local p = basePos + Vector(math.cos(a) * rr, math.sin(a) * rr, zH)
-                    local c = (ring == 1) and Color(r1, g1, b1, math.floor(245 * lineScale)) or Color(r2, g2, b2, math.floor(235 * lineScale))
-                    render.AddBeam(p, 2.5, i / sides, c)
+                    hatVec0.x, hatVec0.y = bx + math.cos(a) * rr, by + math.sin(a) * rr
+                    render.AddBeam(hatVec0, 2.5, i / sides, c)
                 end
                 render.EndBeam()
             end
 
             if ribsOn then
+                hatCol1.a = math.floor(190 * lineScale)
+                hatCol2.a = math.floor(230 * lineScale)
+                hatVec0.z = bz + height * 0.25
+                hatVec1.z = bz + height * 0.55
                 for i = 0, sides - 1 do
                     local a1 = (i / sides) * math.pi * 2 + rot
                     local a2 = (i / sides) * math.pi * 2 - rot * 1.4
-                    local p1 = basePos + Vector(math.cos(a1) * rad, math.sin(a1) * rad, height * 0.25)
-                    local p2 = basePos + Vector(math.cos(a2) * (rad * 0.65), math.sin(a2) * (rad * 0.65), height * 0.55)
-                    render.DrawBeam(p1, p2, 1.5, 0, 1, Color(r1, g1, b1, math.floor(190 * lineScale)))
+                    hatVec0.x, hatVec0.y = bx + math.cos(a1) * rad, by + math.sin(a1) * rad
+                    hatVec1.x, hatVec1.y = bx + math.cos(a2) * (rad * 0.65), by + math.sin(a2) * (rad * 0.65)
+                    render.DrawBeam(hatVec0, hatVec1, 1.5, 0, 1, hatCol1)
                     if not hatGlowMat:IsError() then
                         render.SetMaterial(hatGlowMat)
-                        render.DrawSprite(p1, 7, 7, Color(r2, g2, b2, math.floor(230 * lineScale)))
+                        render.DrawSprite(hatVec0, 7, 7, hatCol2)
                     end
                     if not hatBeamMat:IsError() then render.SetMaterial(hatBeamMat) end
                 end
@@ -2820,13 +3001,13 @@ do
     local livePreds   = {}
 
     local PROJ_CLASSES = {
-        npc_grenade_frag  = { label = "FRAG",   blast = 185, grav = 1.0,  bnc = 0.45 },
-        grenade_ar2       = { label = "SMG GL", blast = 160, grav = 1.0,  bnc = 0.0  },
-        prop_combine_ball = { label = "ORB",    blast = 150, grav = 0.0,  bnc = 1.0  },
-        rpg_missile       = { label = "RPG",    blast = 210, grav = 0.0,  bnc = 0.0  },
-        crossbow_bolt     = { label = "BOLT",   blast = 0,   grav = 0.05, bnc = 0.0  },
-        npc_satchel       = { label = "SLAM",   blast = 180, grav = 1.0,  bnc = 0.3  },
-        npc_tripmine      = { label = "MINE",   blast = 180, grav = 0.0,  bnc = 0.0  },
+        npc_grenade_frag  = { label = "FRAG",   blast = 185, grav = 1.0,  bnc = 0.45, fuse = 3.0 },
+        grenade_ar2       = { label = "SMG GL", blast = 160, grav = 1.0,  bnc = 0.0,  fuse = 0   },
+        prop_combine_ball = { label = "ORB",    blast = 150, grav = 0.0,  bnc = 1.0,  fuse = 4.0 },
+        rpg_missile       = { label = "RPG",    blast = 210, grav = 0.0,  bnc = 0.0,  fuse = 0   },
+        crossbow_bolt     = { label = "BOLT",   blast = 0,   grav = 0.05, bnc = 0.0,  fuse = 0   },
+        npc_satchel       = { label = "SLAM",   blast = 180, grav = 1.0,  bnc = 0.3,  fuse = 0   },
+        npc_tripmine      = { label = "MINE",   blast = 180, grav = 0.0,  bnc = 0.0,  fuse = 0   },
     }
 
     local function getTrajColor(now)
@@ -2864,6 +3045,9 @@ do
         return nil
     end
 
+    local arcTraceOut = {}
+    local arcTrace = { start = nil, endpos = nil, mins = HULL_MINS, maxs = HULL_MAXS, filter = nil, mask = MASK_SOLID, output = arcTraceOut }
+
     local function simulateArc(startPos, startVel, gravScale, elasticity, maxTime, filterEnt)
         local pts     = { startPos }
         local bounces = {}
@@ -2874,19 +3058,15 @@ do
         local pos     = Vector(startPos)
         local vel     = Vector(startVel)
         local hitNorm = Vector(0, 0, 1)
+        arcTrace.filter = filterEnt
 
         for _ = 1, steps do
             local nextVel = vel + g * dt
             local nextPos = pos + (vel + nextVel) * (0.5 * dt)
 
-            local tr = util.TraceHull({
-                start  = pos,
-                endpos = nextPos,
-                mins   = HULL_MINS,
-                maxs   = HULL_MAXS,
-                filter = filterEnt,
-                mask   = MASK_SOLID,
-            })
+            arcTrace.start = pos
+            arcTrace.endpos = nextPos
+            local tr = util.TraceHull(arcTrace) or arcTraceOut
 
             if tr.Hit then
                 pts[#pts + 1] = tr.HitPos
@@ -2931,11 +3111,13 @@ do
            or cls:find("tfa_exp_", 1, true) or cls:find("arccw_thr_", 1, true)
            or cls:find("arc9_proj_", 1, true) or cls:find("cw_grenade", 1, true)
            or cls:find("m9k_thrown", 1, true) then
+            local fuseSec = cls:find("missile", 1, true) and 0 or (cls:find("smoke", 1, true) and 1.8 or (cls:find("flash", 1, true) and 1.6 or 2.5))
             return {
                 label = "NADE",
                 blast = tonumber(ent.BlastRadius or ent.ExplosionRadius or ent.Radius) or 185,
                 grav = 0.85,
                 bnc = 0.45,
+                fuse = fuseSec,
             }
         end
         return nil
@@ -2975,30 +3157,39 @@ do
         end
     end
 
+    local trajDangerCol = Color(255, 65, 75, 250)
+    local trajBounceCol = Color(255, 215, 70, 235)
+    local trajTmpCol1   = Color(255, 255, 255, 255)
+    local trajTmpCol2   = Color(255, 255, 255, 255)
+    local trajRingPt    = Vector(0, 0, 0)
+    local trajDefaultN  = Vector(0, 0, 1)
+
     local function drawPath3D(pts, bounces, endPos, hitNorm, blastR, col, danger, width, showBnc, showRad, now)
         if not pts or #pts < 2 then return end
 
-        local mainCol = danger and Color(255, 65, 75, 250) or col
+        local mainCol = danger and trajDangerCol or col
         if not trajBeamMat:IsError() then render.SetMaterial(trajBeamMat) else render.SetColorMaterial() end
 
-        render.StartBeam(#pts)
-        for i = 1, #pts do
-            local frac = i / #pts
-            render.AddBeam(pts[i], width * 2.3, frac, Color(mainCol.r, mainCol.g, mainCol.b, 85))
+        trajTmpCol1.r, trajTmpCol1.g, trajTmpCol1.b, trajTmpCol1.a = mainCol.r, mainCol.g, mainCol.b, 85
+        trajTmpCol2.r, trajTmpCol2.g, trajTmpCol2.b, trajTmpCol2.a = mainCol.r, mainCol.g, mainCol.b, 245
+
+        local nPts = #pts
+        render.StartBeam(nPts)
+        for i = 1, nPts do
+            render.AddBeam(pts[i], width * 2.3, i / nPts, trajTmpCol1)
         end
         render.EndBeam()
 
-        render.StartBeam(#pts)
-        for i = 1, #pts do
-            local frac = i / #pts
-            render.AddBeam(pts[i], width, frac, Color(mainCol.r, mainCol.g, mainCol.b, 245))
+        render.StartBeam(nPts)
+        for i = 1, nPts do
+            render.AddBeam(pts[i], width, i / nPts, trajTmpCol2)
         end
         render.EndBeam()
 
         if showBnc and bounces and #bounces > 0 and not trajGlowMat:IsError() then
             render.SetMaterial(trajGlowMat)
             for _, bp in ipairs(bounces) do
-                render.DrawSprite(bp, 14, 14, Color(255, 215, 70, 235))
+                render.DrawSprite(bp, 14, 14, trajBounceCol)
                 render.DrawSprite(bp, 6, 6, color_white)
             end
         end
@@ -3006,7 +3197,8 @@ do
         if endPos then
             if not trajGlowMat:IsError() then
                 render.SetMaterial(trajGlowMat)
-                render.DrawSprite(endPos, 20, 20, Color(mainCol.r, mainCol.g, mainCol.b, 230))
+                trajTmpCol1.a = 230
+                render.DrawSprite(endPos, 20, 20, trajTmpCol1)
                 render.DrawSprite(endPos, 8, 8, color_white)
             end
 
@@ -3014,25 +3206,46 @@ do
                 if not trajBeamMat:IsError() then render.SetMaterial(trajBeamMat) else render.SetColorMaterial() end
                 local pulse = 0.92 + 0.08 * math.sin(now * 6)
                 local rr = blastR * pulse
-                local n = hitNorm or Vector(0, 0, 1)
+                local n = hitNorm or trajDefaultN
                 local nang = n:Angle()
                 local right, up = nang:Right(), nang:Up()
-                local center = endPos + n * 2.5
+                local cx, cy, cz = endPos.x + n.x * 2.5, endPos.y + n.y * 2.5, endPos.z + n.z * 2.5
+                trajTmpCol1.a = danger and 245 or 195
+                trajTmpCol2.a = danger and 150 or 95
                 render.StartBeam(RING_N + 1)
                 for i = 0, RING_N do
                     local a = (i / RING_N) * math.pi * 2 + now * 0.8
-                    local rp = center + right * (math.cos(a) * rr) + up * (math.sin(a) * rr)
-                    render.AddBeam(rp, 3.2, i / RING_N, Color(mainCol.r, mainCol.g, mainCol.b, danger and 245 or 195))
+                    local ca, sa = math.cos(a) * rr, math.sin(a) * rr
+                    trajRingPt.x = cx + right.x * ca + up.x * sa
+                    trajRingPt.y = cy + right.y * ca + up.y * sa
+                    trajRingPt.z = cz + right.z * ca + up.z * sa
+                    render.AddBeam(trajRingPt, 3.2, i / RING_N, trajTmpCol1)
+                end
+                render.EndBeam()
+                local innerR = rr * 0.55
+                render.StartBeam(RING_N + 1)
+                for i = 0, RING_N do
+                    local a = (i / RING_N) * math.pi * 2 - now * 1.1
+                    local ca, sa = math.cos(a) * innerR, math.sin(a) * innerR
+                    trajRingPt.x = cx + right.x * ca + up.x * sa
+                    trajRingPt.y = cy + right.y * ca + up.y * sa
+                    trajRingPt.z = cz + right.z * ca + up.z * sa
+                    render.AddBeam(trajRingPt, 1.8, i / RING_N, trajTmpCol2)
                 end
                 render.EndBeam()
             end
         end
     end
 
+    local heldArcCache = { fn = -1 }
+
     hook.Add("PostDrawTranslucentRenderables", "nw_grenade_traj_3d", function(depth, sky, sky3d)
         if depth or sky3d then return end
         livePreds = {}
-        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_grenade_traj")) then return end
+        if (NW.isPanic and NW.isPanic()) or not (cvarOn("cl_weapon_master_active") and cvarOn("cl_nw_grenade_traj")) then
+            if projSeeded then trackedProj = {}; projSeeded = false end
+            return
+        end
 
         local ply = LocalPlayer()
         if not IsValid(ply) or not ply:Alive() then return end
@@ -3086,7 +3299,17 @@ do
             end
 
             if startV then
-                local pts, bncs, endP, hNorm = simulateArc(startP, startV, gravS, elast, maxT, ply)
+                local fn = FrameNumber and FrameNumber() or nil
+                local pts, bncs, endP, hNorm
+                if fn and heldArcCache.fn == fn and heldArcCache.wep == wep and heldArcCache.label == label then
+                    pts, bncs, endP, hNorm = heldArcCache.pts, heldArcCache.bncs, heldArcCache.endP, heldArcCache.hNorm
+                else
+                    pts, bncs, endP, hNorm = simulateArc(startP, startV, gravS, elast, maxT, ply)
+                    if fn then
+                        heldArcCache.fn, heldArcCache.wep, heldArcCache.label = fn, wep, label
+                        heldArcCache.pts, heldArcCache.bncs, heldArcCache.endP, heldArcCache.hNorm = pts, bncs, endP, hNorm
+                    end
+                end
                 local danger = (blastR > 0) and (endP:Distance(myPos) <= blastR)
                 drawPath3D(pts, bncs, endP, hNorm, blastR, col, danger, width, showBnc, showRad, now)
                 livePreds[#livePreds + 1] = {
@@ -3099,7 +3322,9 @@ do
             end
         end
 
-        if cvarOn("cl_nw_grenade_traj_world") then
+        if not cvarOn("cl_nw_grenade_traj_world") then
+            if projSeeded then trackedProj = {}; projSeeded = false end
+        else
             seedProjectilesOnce()
             for ent, meta in pairs(trackedProj) do
                 if not IsValid(ent) then
@@ -3125,12 +3350,21 @@ do
                     local blastR = info.blast or 0
                     local danger = (blastR > 0) and (distU <= blastR * 1.15)
                     drawPath3D(meta.pts, meta.bncs, endP, meta.hitNorm, blastR, col, danger, width, showBnc, showRad, now)
+                    local fuseSec = info.fuse or 0
+                    local fuseRem, fuseFrac = nil, nil
+                    if fuseSec > 0 and cvarOn("cl_nw_grenade_timer") then
+                        local age = math.max(0, now - (meta.born or now))
+                        fuseRem = math.max(0, fuseSec - age)
+                        fuseFrac = math.Clamp(fuseRem / fuseSec, 0, 1)
+                    end
                     livePreds[#livePreds + 1] = {
-                        pos    = endP,
-                        label  = info.label,
-                        dist   = math.Round(distU * 0.01905),
-                        danger = danger,
-                        col    = danger and Color(255, 65, 75) or col,
+                        pos      = endP,
+                        label    = info.label,
+                        dist     = math.Round(distU * 0.01905),
+                        danger   = danger,
+                        col      = danger and Color(255, 65, 75) or col,
+                        fuseRem  = fuseRem,
+                        fuseFrac = fuseFrac,
                     }
                 end
             end
@@ -3160,6 +3394,21 @@ do
                 draw.RoundedBox(4, bx - 1, by - 1, bw + 2, bh + 2, pr.col)
                 draw.RoundedBox(4, bx, by, bw, bh, Color(12, 16, 24, 230))
                 draw.SimpleText(txt, "nw_ui_small", bx + bw * 0.5, by + bh * 0.5, pr.danger and Color(255, 95, 95) or color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+
+                if pr.fuseFrac and cvarOn("cl_nw_grenade_timer") then
+                    local tr = 12
+                    local tx, ty = bx + bw * 0.5, by - tr - 6
+                    draw.RoundedBox(tr + 2, tx - tr - 2, ty - tr - 2, (tr + 2) * 2, (tr + 2) * 2, Color(12, 16, 24, 225))
+                    local steps = 20
+                    local lit = math.max(1, math.floor(steps * pr.fuseFrac))
+                    for si = 0, lit - 1 do
+                        local a1 = -math.pi * 0.5 + (si / steps) * math.pi * 2
+                        local a2 = -math.pi * 0.5 + ((si + 1) / steps) * math.pi * 2
+                        surface.SetDrawColor(pr.col.r, pr.col.g, pr.col.b, 245)
+                        surface.DrawLine(tx + math.cos(a1) * tr, ty + math.sin(a1) * tr, tx + math.cos(a2) * tr, ty + math.sin(a2) * tr)
+                    end
+                    draw.SimpleText(string.format("%.1f", pr.fuseRem or 0), "nw_ui_small", tx, ty, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                end
             elseif proxOn and pr.danger and IsValid(ply) then
                 local yawDiff = math.rad(math.NormalizeAngle(viewAng.y - (pr.pos - ply:EyePos()):Angle().y)) - math.pi * 0.5
                 local rad = math.min(sw, sh) * 0.24

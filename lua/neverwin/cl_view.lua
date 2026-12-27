@@ -36,7 +36,8 @@ local function customFov(fov)
     end
     local kick = NW.hitFlashFovOffset and NW.hitFlashFovOffset() or 0
     if not cvarOn("cl_nw_customfov") then return math.Clamp(fov + kick, 10, 170) end
-    local c = GetConVar("fov_desired")
+    local c = fovDesiredCv or GetConVar("fov_desired")
+    if c and not fovDesiredCv then fovDesiredCv = c end
     local base = c and c:GetFloat() or 90
     if base < 1 then base = 90 end
     return math.Clamp(cvarFloat("cl_nw_fov_value", 100) * (fov / base) + kick, 10, 170)
@@ -192,6 +193,7 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
     local aaOn = NW.realAng ~= nil
     if aaOn then pos, ang = NW.vmAAFix(pos, ang, old_pos, old_ang) end
 
+    local noBob  = cvarOn("cl_nw_vm_nobob")
     local noVmRec = cvarOn("cl_nw_vis_novmrecoil")
     local posOn  = cvarOn("cl_nw_vmpos")
     local swayOn = cvarOn("cl_nw_vmsway")
@@ -200,13 +202,19 @@ local function vmCalc(wep, vm, old_pos, old_ang, pos, ang)
     if not swayOn or (IsValid(ply) and ply.Alive and not ply:Alive()) then
         resetVmSway()
     end
-    if not posOn and not swayOn and not noVmRec and rollv == 0 then
+    if not noBob and not posOn and not swayOn and not noVmRec and rollv == 0 then
         if not aaOn then return end
         return pos, ang
     end
 
-    local newPos = Vector(pos.x, pos.y, pos.z)
-    local newAng = Angle(ang.p, ang.y, ang.r)
+    local srcPos, srcAng = pos, ang
+    if noBob and old_pos and old_ang then
+        srcPos, srcAng = old_pos, old_ang
+        if aaOn then srcPos, srcAng = NW.vmAAFix(srcPos, srcAng, old_pos, old_ang) end
+    end
+
+    local newPos = Vector(srcPos.x, srcPos.y, srcPos.z)
+    local newAng = Angle(srcAng.p, srcAng.y, srcAng.r)
 
     if noVmRec then
         if IsValid(ply) and ply.GetViewPunchAngles then
@@ -267,6 +275,7 @@ local inAspectRender = false
 local lastView = nil
 local lastViewFrame = -1
 local curCamTilt = 0
+local tpFrac = 0
 local aspectView = {}
 
 function NW.inAspectRender()
@@ -282,18 +291,22 @@ local function canUseThirdperson(ply)
     return true
 end
 
+local tpHullMins = Vector(-6, -6, -6)
+local tpHullMaxs = Vector(6, 6, 6)
+local tpHullTrace = { start = nil, endpos = nil, mins = tpHullMins, maxs = tpHullMaxs, filter = nil, mask = nil }
+
 local function buildCustomView(ply, pos, angles, fov)
     local base_angles = Angle(angles.p, angles.y, angles.r)
     local base_fov    = fov
     fov = customFov(fov)
     curFov = fov
 
-    angles = Angle(angles.p, angles.y, angles.r)
-    local aa_view = false
     if NW.realAng then
         angles = Angle(NW.realAng.p, NW.realAng.y, 0)
-        aa_view = true
+    else
+        angles = Angle(angles.p, angles.y, angles.r)
     end
+    local aa_view = NW.realAng ~= nil
 
     local norecoil = cvarOn("cl_weapon_norecoil") or cvarOn("cl_nw_vis_nopunch")
     if aa_view then
@@ -322,18 +335,27 @@ local function buildCustomView(ply, pos, angles, fov)
         curCamTilt = 0
     end
 
-    if canUseThirdperson(ply) then
-        local dist = cvarFloat("cl_nw_tp_dist", 100)
-        local tr = util.TraceHull({
-            start  = pos,
-            endpos = pos - angles:Forward() * dist,
-            mins   = Vector(-6, -6, -6),
-            maxs   = Vector(6, 6, 6),
-            filter = ply,
-            mask   = MASK_SOLID_BRUSHONLY,
-        })
+    local wantTp = canUseThirdperson(ply)
+    local smoothTp = cvarOn("cl_nw_tp_smooth")
+    if smoothTp then
+        local ft = math.Clamp(FrameTime and FrameTime() or 0.016, 0.0005, 0.1)
+        tpFrac = Lerp(math.Clamp(ft * 14, 0, 1), tpFrac, wantTp and 1 or 0)
+        if tpFrac < 0.005 and not wantTp then tpFrac = 0 end
+        if tpFrac > 0.995 and wantTp then tpFrac = 1 end
+    else
+        tpFrac = wantTp and 1 or 0
+    end
+
+    if tpFrac > 0.01 then
+        local dist = cvarFloat("cl_nw_tp_dist", 100) * tpFrac
+        local rightOff = math.Clamp(cvarFloat("cl_nw_tp_right", 0), -40, 40) * tpFrac
+        tpHullTrace.start = pos
+        tpHullTrace.endpos = pos - angles:Forward() * dist + angles:Right() * rightOff
+        tpHullTrace.filter = ply
+        tpHullTrace.mask = MASK_SOLID_BRUSHONLY
+        local tr = util.TraceHull(tpHullTrace)
         local origin = (tr.Hit and tr.HitNormal) and (tr.HitPos + tr.HitNormal * 2) or tr.HitPos
-        return { origin = origin, angles = angles, fov = fov, drawviewer = true }, true
+        return { origin = origin, angles = angles, fov = fov, drawviewer = tpFrac > 0.05 }, true
     end
 
     if aa_view or norecoil or tiltApplied then
@@ -348,7 +370,7 @@ local function buildCustomView(ply, pos, angles, fov)
 end
 
 hook.Add("CalcView", "weapon_misc_thirdperson", function(ply, pos, angles, fov)
-    if not cvarOn("cl_weapon_master_active") then curFov = nil lastView = nil return end
+    if not cvarOn("cl_weapon_master_active") then curFov = nil lastView = nil tpFrac = 0 curCamTilt = 0 return end
     if inAspectRender then return end
 
     local v, changed = buildCustomView(ply, pos, angles, fov)
@@ -404,7 +426,7 @@ hook.Add("RenderScene", "nw_aspect_ratio", function(origin, angles, fov)
 end)
 
 hook.Add("ShouldDrawLocalPlayer", "weapon_misc_drawself", function(ply)
-    if cvarOn("cl_weapon_master_active") and canUseThirdperson(ply) and ply == LocalPlayer() then
+    if cvarOn("cl_weapon_master_active") and (canUseThirdperson(ply) or tpFrac > 0.05) and ply == LocalPlayer() then
         return true
     end
 end)

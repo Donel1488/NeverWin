@@ -3,6 +3,21 @@ local draw = NW.localizedDraw()
 
 NW.changelog = {
     {
+        ver = "2.7", date = "27.12.2026", title = "2.7 — Visuals, Effects & Optimization",
+        titleRu = "2.7 — Визуалы, эффекты и оптимизация",
+        items = {
+            "Upgraded Off-screen Arrows (ESP > Lines): added Neverwin curved glow chevron style, distance-reactive pulse, soft outer neon halo, and live meter readout behind the arrow.",
+            "Expanded ESP Flags (ESP > Info): added ZOOM, active Backtrack (BT), and high-pitch Anti-Aim (AA) tags alongside armor, reload, air, duck, voice, admin, bot, and AFK indicators.",
+            "Added 3D Grenade Countdown Timer & Enhanced Blast Radius (ESP > Extra): circular fuse countdown ring + seconds remaining above live grenades, plus a dual-ring pulsing 3D explosion radius marker.",
+            "Added Entity / Prop ESP (ESP > Entities): event-driven tracker for DarkRP printers/money, items/ammo/health, vehicles, and custom entity classes with a live map entity scanner and saved class chips.",
+            "Upgraded Viewmodel & Camera (ESP > Chams, Misc > Camera & Viewmodel): added Hands Overlay Fresnel rim glow, Remove viewmodel bob & sway, smooth Third-person transition, and Camera Shoulder Offset.",
+            "Replaced all 6 legacy Kill Effects with modern 3D effects and added 5 more (11 total + Preview button in Visuals > Killstreak): Phantom lotus, Solar flare, Prism burst, Crimson eclipse, Frost supernova, Astral thunder, Void vortex, Orbital beam, Soul ascension, Plasma nova, and Cyber shatter.",
+            "Replaced all 3 legacy HL2 Skyboxes and added 5 new seamless HD cubemaps (13 total in World > Skybox): Sakura Twilight, Solaris Nebula, Neon Tokyo Night, Cyber Synthwave, Blood Moon, Emerald Cosmos, Golden Horizon, and Arctic Eclipse, plus a full bugfix & performance optimization pass across combat, visuals, world modulation, UI, and binds.",
+            "Added Top Pill server-join startup animation with a toggle and preview button in Settings > Update log.",
+            "Fixed Sandbox NPC, prop, and entity spawning under Anti-Aim and Spinbot: AA/Spinbot now pauses cleanly while the SpawnMenu, ContextMenu, or console is open (plus a 0.35s post-close grace window) so spawned entities always follow your real camera direction.",
+        },
+    },
+    {
         ver = "2.6", date = "12.2026", title = "2.6 — World & Polish",
         titleRu = "2.6 — Мир и улучшения",
         items = {
@@ -172,6 +187,17 @@ NW.changelog = {
 }
 
 NW.changelogRu = {
+    ["2.7"] = {
+        "Обновлены стрелки вне экрана OOF (ESP → Линии): добавлен стиль изогнутого свечения Neverwin, пульсация, мягкий неоновый ореол и показ дистанции в метрах рядом со стрелкой.",
+        "Расширены флаги ESP (ESP → Инфо): добавлены теги ZOOM, активного бэктрека (BT) и анти-аима по наклону (AA) в дополнение к броне, перезарядке, прыжку, приседу, голосу, админу, ботам и AFK.",
+        "Добавлен 3D-таймер гранат и двойной радиус взрыва (ESP → Дополнительно): круговая шкала обратного отсчёта с секундами над летящей гранатой и усиленное двойное пульсирующее 3D-кольцо зоны поражения.",
+        "Добавлен Entity / Prop ESP (ESP → Сущности): событийный трекер для принтеров/денег (DarkRP), предметов/патронов/аптечек, транспорта и пользовательских классов со сканером энтити карты и сохранением списка.",
+        "Улучшены Viewmodel и Камера (ESP → Чамсы, Разное → Камера и Модель оружия): добавлено контурное свечение поверх рук (Hands overlay), снятие раскачки рук при ходьбе, плавный переход в 3-е лицо и смещение камеры к плечу.",
+        "Заменены все 6 старых эффектов убийства на новые 3D-эффекты и добавлены ещё 5 (всего 11 + кнопка предпросмотра в Визуалы → Киллстрик): Призрачный лотос, Солнечная вспышка, Призматический взрыв, Багровое затмение, Ледяная сверхновая, Астральный гром, Вихрь бездны, Орбитальный луч, Вознесение душ, Плазменная сверхновая и Кибер-осколки.",
+        "Заменены все 3 старых HL2-неба и добавлены 5 новых бесшовных HD-скайбоксов (всего 13 в Мир → Небо): Сакуровые сумерки, Туманность Солярис, Неоновый Токио, Кибер-синтвейв, Кровавая луна, Изумрудный космос, Золотой горизонт и Арктическое затмение, а также выполнен полный аудит, исправление багов и оптимизация модулей.",
+        "Добавлена стартовая анимация Top Pill при входе на сервер с переключателем и кнопкой предпросмотра в Настройки → Обновления.",
+        "Исправлен спавн NPC, пропов и сущностей в Sandbox при активных Anti-Aim и Spinbot: на время открытого Q/C-меню или консоли (и в течение 0.35 с после закрытия) AA/Spinbot ставится на паузу, чтобы объекты всегда спавнились туда, куда смотрит реальная камера.",
+    },
     ["2.6"] = {
         "Убрана отдельная вкладка Бинды, Double jump и текстовое поле имени неба: встроенные бинды работают прямо на каждом элементе меню, виджет списка биндов перенесён в Разное → HUD, а общие клавиши — в Настройки → Форма.",
         "Переработан скайбокс на бесшовный 6-гранный текстурный кубмап (Мир → Небо): 5 встроенных HD-скаев (Розовый закат, Фиолетовая туманность, Полуночные облака, Северное сияние, Багровые сумерки), 3 неба HL2, яркость, оттенок, вращение, свечение солнца/луны, звёзды, метеоры и автоподбор тумана под горизонт.",
@@ -326,16 +352,21 @@ local function makeButton(parent, text, accent, onClick)
     return b
 end
 
-function NW.closeChangelog()
+function NW.closeChangelog(instant)
     if not IsValid(win) then return end
     local p = win
     win = nil
-    p:AlphaTo(0, 0.15, 0, function(_, pnl) if IsValid(pnl) then pnl:Remove() end end)
     p:SetMouseInputEnabled(false)
     p:SetKeyboardInputEnabled(false)
+    if instant then
+        p:Remove()
+        return
+    end
+    p:AlphaTo(0, 0.15, 0, function(_, pnl) if IsValid(pnl) then pnl:Remove() end end)
 end
 
 function NW.openChangelog()
+    if NW.isPanic and NW.isPanic() then return end
     if IsValid(win) then
         win:MakePopup()
         return
@@ -357,7 +388,7 @@ function NW.openChangelog()
         draw.RoundedBox(sk.wr, 0, 0, pw, ph, sk.line)
         draw.RoundedBox(sk.wr, 1, 1, pw - 2, ph - 2, sk.bg)
         draw.SimpleText("NEVERWIN", "nw_ui_tab", 20, 12, sk.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
-        draw.SimpleText(NW.L("Update log") .. "  |  v" .. NW_VERSION, "nw_ui_small", 20, 33, sk.accent, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+        _G.draw.SimpleText(NW.L("Update log") .. "  |  v" .. NW_VERSION, "nw_ui_small", 20, 33, sk.accent, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         surface.SetDrawColor(sk.line)
         surface.DrawRect(0, 58, pw, 1)
         surface.DrawRect(0, ph - 56, pw, 1)
@@ -425,7 +456,7 @@ local function autoShow()
     if autoDone then return end
     autoDone = true
     timer.Simple(2.5, function()
-        if NW.cvarOn("cl_nw_changelog") then NW.openChangelog() end
+        if NW.cvarOn("cl_nw_changelog") and not (NW.isPanic and NW.isPanic()) then NW.openChangelog() end
     end)
 end
 

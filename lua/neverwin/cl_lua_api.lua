@@ -8,7 +8,7 @@ local MAX_SCRIPT_SZ = 262144
 local MAX_LOGS      = 40
 
 local ALLOWED_CVAR_PREFIXES = {
-    "cl_nw_", "cl_weapon_", "cl_bhop_", "cl_autostrafe_",
+    "cl_nw_", "cl_weapon_", "cl_bhop", "cl_autostrafe",
     "cl_esp_", "cl_chams_", "cl_glow_", "cl_radar_",
 }
 
@@ -20,6 +20,23 @@ LUA.scripts  = LUA.scripts  or {}
 LUA.autoload = LUA.autoload or {}
 LUA.values   = LUA.values   or {}
 LUA.logs     = LUA.logs     or {}
+
+local eventCounts = {}
+
+local function recountEvents()
+    for k in pairs(eventCounts) do
+        eventCounts[k] = 0
+    end
+    for _, rec in pairs(LUA.scripts) do
+        if rec.loaded and rec.events then
+            for ev, list in pairs(rec.events) do
+                if #list > 0 then
+                    eventCounts[ev] = (eventCounts[ev] or 0) + 1
+                end
+            end
+        end
+    end
+end
 
 local function trimStr(s)
     return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
@@ -250,6 +267,7 @@ local function failScript(rec, where, err)
     rec.err = where .. ": " .. msg
     rec.loaded = false
     rec.events = {}
+    recountEvents()
     stopScriptTimers(rec)
     pushLog(LUA.displayName(rec.file), rec.err, true)
     safeNotify("Lua [" .. LUA.displayName(rec.file) .. "]: " .. msg, "error")
@@ -278,6 +296,7 @@ local function buildApi(rec)
         local key = string.lower(trimStr(ev))
         rec.events[key] = rec.events[key] or {}
         rec.events[key][#rec.events[key] + 1] = fn
+        recountEvents()
         return fn
     end
 
@@ -331,7 +350,7 @@ local function buildApi(rec)
         end
     end
 
-    nw.version = function() return tostring(NW_VERSION or "2.6") end
+    nw.version = function() return tostring(NW_VERSION or "2.7") end
     nw.panic   = function() return NW.isPanic and NW.isPanic() or false end
     nw.master  = function() return cvarOn("cl_weapon_master_active") end
 
@@ -438,11 +457,12 @@ local function buildApi(rec)
         if type(fn) ~= "function" then return end
         delay = math.max(0, tonumber(delay) or 0)
         timerSeq = timerSeq + 1
-        local tid = "nw_lua_" .. shortName .. "_" .. timerSeq
+        local tid = "nw_lua_" .. rec.file .. "_" .. timerSeq
         rec.timers[tid] = true
         if timer and timer.Create then
             timer.Create(tid, delay, 1, function()
                 rec.timers[tid] = nil
+                if NW.isPanic and NW.isPanic() then return end
                 callProtected(rec, "after", fn)
             end)
         end
@@ -453,10 +473,11 @@ local function buildApi(rec)
         if type(fn) ~= "function" then return end
         interval = math.max(0.05, tonumber(interval) or 0.5)
         timerSeq = timerSeq + 1
-        local tid = "nw_lua_" .. shortName .. "_" .. timerSeq
+        local tid = "nw_lua_" .. rec.file .. "_" .. timerSeq
         rec.timers[tid] = true
         if timer and timer.Create then
             timer.Create(tid, interval, 0, function()
+                if NW.isPanic and NW.isPanic() then return end
                 callProtected(rec, "every", fn)
             end)
         end
@@ -681,6 +702,20 @@ local function buildApi(rec)
     return nw
 end
 
+local function shallowCopyLib(tbl, blocked)
+    if type(tbl) ~= "table" then return nil end
+    local copy = {}
+    for k, v in pairs(tbl) do
+        if not (blocked and blocked[k]) then
+            copy[k] = v
+        end
+    end
+    return copy
+end
+
+local RENDER_DENY = { Capture = true, CapturePixels = true }
+local GUI_DENY    = { OpenURL = true }
+
 local function buildSandboxEnv(rec, nw)
     local safeUtil = {}
     if util then
@@ -704,10 +739,10 @@ local function buildSandboxEnv(rec, nw)
         xpcall       = xpcall,
         assert       = assert,
         error        = error,
-        math         = math,
-        string       = string,
-        table        = table,
-        bit          = bit,
+        math         = shallowCopyLib(math),
+        string       = shallowCopyLib(string),
+        table        = shallowCopyLib(table),
+        bit          = shallowCopyLib(bit),
         Color        = Color,
         HSVToColor   = HSVToColor,
         Vector       = Vector,
@@ -721,14 +756,14 @@ local function buildSandboxEnv(rec, nw)
         ScrH         = ScrH,
         IsValid      = IsValid,
         LocalPlayer  = LocalPlayer,
-        player       = player,
-        ents         = ents,
-        surface      = surface,
-        draw         = draw,
-        render       = render,
-        cam          = cam,
-        input        = input,
-        gui          = gui,
+        player       = shallowCopyLib(player),
+        ents         = shallowCopyLib(ents),
+        surface      = shallowCopyLib(surface),
+        draw         = shallowCopyLib(draw),
+        render       = shallowCopyLib(render, RENDER_DENY),
+        cam          = shallowCopyLib(cam),
+        input        = shallowCopyLib(input),
+        gui          = shallowCopyLib(gui, GUI_DENY),
         util         = safeUtil,
     }
 
@@ -759,6 +794,7 @@ function LUA.unload(fileName)
     rec.events   = {}
     rec.controls = {}
     rec.err      = nil
+    recountEvents()
     refreshMenuIfOpen()
     return true
 end
@@ -860,12 +896,7 @@ function LUA.activeCount()
 end
 
 function LUA.hasEvent(eventName)
-    for _, rec in pairs(LUA.scripts) do
-        if rec.loaded and rec.events[eventName] and #rec.events[eventName] > 0 then
-            return true
-        end
-    end
-    return false
+    return (eventCounts[eventName] or 0) > 0
 end
 
 function LUA.emit(eventName, ...)
@@ -1005,11 +1036,13 @@ if hook and hook.Add then
     end)
 
     hook.Add("Think", "nw_lua_think", function()
+        if NW.isPanic and NW.isPanic() then return end
         if not LUA.hasEvent("think") then return end
         LUA.emit("think", FrameTime and FrameTime() or 0)
     end)
 
     hook.Add("CreateMove", "nw_lua_createmove", function(cmd)
+        if NW.isPanic and NW.isPanic() then return end
         if not cvarOn("cl_weapon_master_active") then return end
         if not LUA.hasEvent("createmove") then return end
         local ply = LocalPlayer and LocalPlayer() or nil
@@ -1018,6 +1051,7 @@ if hook and hook.Add then
     end)
 
     hook.Add("EntityFireBullets", "nw_lua_shot", function(ent, data)
+        if NW.isPanic and NW.isPanic() then return end
         if not LUA.hasEvent("shot") then return end
         local ply = LocalPlayer and LocalPlayer() or nil
         if not IsValid(ply) or ent ~= ply then return end
@@ -1028,6 +1062,8 @@ if hook and hook.Add then
             dir    = data and data.Dir or ply:GetAimVector(),
         })
     end)
+
+    hook.Add("ShutDown", "nw_lua_shutdown", LUA.unloadAll)
 end
 
 loadPersisted()

@@ -429,49 +429,6 @@ hook.Add("ScaleNPCDamage", "nw_npc_hitgroup_track", function(npc, hitgroup, dmgi
     npc.lastHitgroup = hitgroup
 end)
 
-local function fxApply(rag, kind)
-    if not IsValid(rag) then return end
-
-    if kind == 1 then
-        rag:Dissolve(0, 1)
-    elseif kind == 2 then
-        rag:Ignite(8, 0)
-    elseif kind == 3 or kind == 5 then
-        rag:SetColor(Color(140, 190, 255))
-        for i = 0, rag:GetPhysicsObjectCount() - 1 do
-            local ph = rag:GetPhysicsObjectNum(i)
-            if IsValid(ph) then ph:EnableMotion(false) end
-        end
-        timer.Simple(4, function()
-            if not IsValid(rag) then return end
-            local ed = EffectData()
-            ed:SetOrigin(rag:GetPos())
-            util.Effect("GlassImpact", ed)
-            rag:Remove()
-        end)
-    elseif kind == 4 then
-        for i = 0, rag:GetPhysicsObjectCount() - 1 do
-            local ph = rag:GetPhysicsObjectNum(i)
-            if IsValid(ph) then
-                ph:EnableGravity(false)
-                ph:Wake()
-                ph:SetVelocity(Vector(0, 0, 45))
-                ph:AddAngleVelocity(VectorRand() * 40)
-            end
-        end
-        timer.Simple(5, function()
-            if not IsValid(rag) then return end
-            for i = 0, rag:GetPhysicsObjectCount() - 1 do
-                local ph = rag:GetPhysicsObjectNum(i)
-                if IsValid(ph) then
-                    ph:EnableGravity(true)
-                    ph:Wake()
-                end
-            end
-        end)
-    end
-end
-
 local function killFxKind(att)
     if not (IsValid(att) and att:IsPlayer()) then return 0 end
     local cfg = get_cfg(att)
@@ -479,17 +436,10 @@ local function killFxKind(att)
     return 0
 end
 
-local function fxTry(owner)
-    local rag, att = owner.fxRag, owner.fxAtt
-    if not (IsValid(rag) and att) then return end
-    owner.fxRag, owner.fxAtt = nil, nil
-    fxApply(rag, killFxKind(att))
-end
-
 local function sendKillFx3D(att, kind, pos)
-    if (kind ~= 5 and kind ~= 6) or not IsValid(att) or not pos then return end
+    if kind < 1 or kind > 11 or not IsValid(att) or not pos then return end
     net.Start("nw_killfx_3d", true)
-        net.WriteUInt(kind, 3)
+        net.WriteUInt(kind, 4)
         net.WriteVector(pos)
     net.Send(att)
 end
@@ -498,22 +448,12 @@ hook.Add("OnNPCKilled", "nw_killfx_npc", function(npc, attacker)
     local kind = killFxKind(attacker)
     if kind == 0 then return end
     sendKillFx3D(attacker, kind, IsValid(npc) and npc:GetPos() or nil)
-    npc.fxAtt = attacker
-    fxTry(npc)
-end)
-
-hook.Add("CreateEntityRagdoll", "nw_killfx_rag", function(owner, rag)
-    owner.fxRag = rag
-    fxTry(owner)
 end)
 
 hook.Add("PlayerDeath", "nw_killfx_ply", function(victim, inflictor, attacker)
     local kind = killFxKind(attacker)
     if victim == attacker or kind == 0 then return end
     sendKillFx3D(attacker, kind, IsValid(victim) and victim:GetPos() or nil)
-    timer.Simple(0, function()
-        if IsValid(victim) then fxApply(victim:GetRagdollEntity(), kind) end
-    end)
 end)
 
 hook.Add("EntityTakeDamage", "nw_nofall_damage", function(ent, dmginfo)
