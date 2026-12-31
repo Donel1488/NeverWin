@@ -2,6 +2,8 @@ local NW = NW
 local cvarInt, cvarOn = NW.cvarInt, NW.cvarOn
 
 local CFG_DIR = "nw_configs"
+local LAST_CFG_FILE = CFG_DIR .. "/_last.txt"
+local cfg_skip_apply = { cl_nw_autoload_cfg = true }
 local MAX_CONFIG_SIZE = 1024 * 1024
 if not file.IsDir(CFG_DIR, "DATA") then file.CreateDir(CFG_DIR) end
 
@@ -16,6 +18,26 @@ end
 local function cfgName(name)
     if type(name) ~= "string" then return "" end
     return (string.gsub(string.lower(name or ""), "[^%w_%-]", ""))
+end
+
+local function getLastConfig()
+    if not (file and file.Exists and file.Read) then return "" end
+    if not file.Exists(LAST_CFG_FILE, "DATA") then return "" end
+    local raw = file.Read(LAST_CFG_FILE, "DATA")
+    if type(raw) ~= "string" then return "" end
+    return cfgName(raw)
+end
+
+local function setLastConfig(name)
+    if not file then return end
+    name = cfgName(name)
+    if name == "" then
+        if file.Exists and file.Delete and file.Exists(LAST_CFG_FILE, "DATA") then
+            pcall(file.Delete, LAST_CFG_FILE)
+        end
+    elseif file.Write then
+        pcall(file.Write, LAST_CFG_FILE, name)
+    end
 end
 
 local function persistentValue(name, c)
@@ -107,6 +129,8 @@ local function saveConfig(name, mode)
         notify("Не удалось сохранить: " .. name, NOTIFY_ERROR)
         return false
     end
+    setLastConfig(name)
+    NW.selectedConfig = name
     notify("Конфиг сохранён: " .. name)
     return true, name
 end
@@ -128,7 +152,7 @@ local function loadConfig(name)
     end
     NW._loadingConfig = true
     for cv, val in pairs(data) do
-        local c = cfg_allowed[cv] and GetConVar(cv)
+        local c = (not cfg_skip_apply[cv]) and cfg_allowed[cv] and GetConVar(cv)
         if c then c:SetString(tostring(val)) end
     end
     NW._loadingConfig = nil
@@ -136,6 +160,8 @@ local function loadConfig(name)
         NW.importCustomBinds(type(data._custom_binds) == "string" and data._custom_binds or "")
     end
 
+    setLastConfig(name)
+    NW.selectedConfig = name
     notify("Конфиг загружен: " .. name)
     return true
 end
@@ -153,6 +179,7 @@ local function deleteConfig(name)
         notify("Не удалось удалить: " .. name, NOTIFY_ERROR)
         return false
     end
+    if getLastConfig() == name then setLastConfig("") end
     notify("Конфиг удалён: " .. name)
     return true
 end
@@ -496,14 +523,16 @@ local function importConfig(text)
     if NW.releaseHeldBinds then NW.releaseHeldBinds() end
     NW._loadingConfig = true
     for _, cv in ipairs(allCvars) do
-        local c = GetConVar(cv)
-        if c then
-            local v = data[cv]
-            local t = type(v)
-            if (t == "string" or t == "number") and #tostring(v) <= 160 then
-                c:SetString(tostring(v))
-            else
-                c:SetString(c:GetDefault())
+        if not cfg_skip_apply[cv] then
+            local c = GetConVar(cv)
+            if c then
+                local v = data[cv]
+                local t = type(v)
+                if (t == "string" or t == "number") and #tostring(v) <= 160 then
+                    c:SetString(tostring(v))
+                else
+                    c:SetString(c:GetDefault())
+                end
             end
         end
     end
@@ -684,6 +713,35 @@ local function resetStyle()
     notify("Стиль меню сброшен")
 end
 
+local function autoLoadLastConfig()
+    local cv = GetConVar and GetConVar("cl_nw_autoload_cfg")
+    local enabled = cv and ((cv.GetBool and cv:GetBool()) or tonumber(cv:GetString()) ~= 0) or false
+    if not enabled then return false end
+    local last = getLastConfig()
+    if last == "" then return false end
+    if not (file and file.Exists and file.Exists(CFG_DIR .. "/" .. last .. ".json", "DATA")) then return false end
+    return loadConfig(last)
+end
+
+local autoLoaded = false
+local function tryAutoLoadConfig()
+    if autoLoaded then return end
+    autoLoaded = true
+    if timer and timer.Simple then
+        timer.Simple(0.25, function()
+            autoLoadLastConfig()
+        end)
+    else
+        autoLoadLastConfig()
+    end
+end
+if hook and hook.Add then
+    hook.Add("InitPostEntity", "nw_config_autoload", tryAutoLoadConfig)
+end
+if IsValid and LocalPlayer and IsValid(LocalPlayer()) then
+    tryAutoLoadConfig()
+end
+
 NW.notify = notify
 NW.saveConfig = saveConfig
 NW.loadConfig = loadConfig
@@ -692,6 +750,9 @@ NW.exportConfig = exportConfig
 NW.importConfig = importConfig
 NW.resetAll = resetAll
 NW.listConfigs = listConfigs
+NW.getLastConfig = getLastConfig
+NW.setLastConfig = setLastConfig
+NW.autoLoadLastConfig = autoLoadLastConfig
 NW.applyTheme = applyTheme
 NW.resetStyle = resetStyle
 if NW.skin and NW.skin.bg then applyTheme() end

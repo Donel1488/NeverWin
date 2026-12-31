@@ -1,12 +1,12 @@
-# NeverWin 2.7
+# NeverWin 2.7.1
 
-Дата релиза: **27 декабря 2026**  
+Дата релиза: **31 декабря 2026**  
 Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3736322373  
 Лицензия: **GNU GPL-3.0** ([LICENSE](LICENSE))
 
-Открытый исходный код аддона **NeverWin 2.7 — Visuals, Effects & Optimization** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
+Открытый исходный код аддона **NeverWin 2.7.1 — Hotfix** (на базе **2.7 — Visuals, Effects & Optimization**) для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
 
-> **English overview:** Open-source release of **NeverWin 2.7 (Visuals, Effects & Optimization)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Adds Neverwin curved glow Off-screen Arrows with distance readout, expanded ESP Flags (`ZOOM`, `BT`, `AA`), 3D Grenade Countdown Timer & dual-ring blast radius, event-driven Entity / Prop ESP with live map scanner, Hands Overlay Fresnel glow, viewmodel bob/sway removal, smooth Third-person transition & Camera Shoulder Offset, 11 modern 3D Kill Effects (+ Preview button), 13 seamless HD Cubemap Skyboxes, Top Pill server-join startup animation, Sandbox NPC/prop/entity spawn fix under Anti-Aim & Spinbot, plus a full bugfix & performance optimization pass.
+> **English overview:** Open-source release of **NeverWin 2.7.1 (Hotfix)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Fixes the inline keybind keyboard icon disappearing on menu controls after binding a key (now always visible on all rows including Favorites, cleanly restores menu focus/input on popup close, ignores accidental LMB/RMB during key trapping) and adds **Auto-load last config on join** (`cl_nw_autoload_cfg`, enabled by default in `Config > My configs`), building on all 2.7 features (upgraded OOF arrows, ESP flags, 3D grenade timer, Entity/Prop ESP, Hands Overlay, smooth third-person, 11 3D kill effects, 13 HD cubemap skyboxes, Top Pill startup animation, Sandbox AA/Spinbot spawn fix).
 
 ---
 
@@ -16,13 +16,16 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 2. Перезапустите игру или локальный сервер.
 3. Откройте меню консольной командой `neverwin` или клавишей **`Insert`**.
 
-> **Чистый старт:** при запуске игры конфиги не загружаются автоматически. Игровые настройки и бинды сбрасываются к значениям по умолчанию, а язык интерфейса, тема и размер меню, бинд открытия меню и настройка показа списка обновлений сохраняются между сессиями.
+> **Чистый старт и автозагрузка конфига:** по умолчанию при входе на сервер включена настройка **`Config → Auto-load last config on join`** (`cl_nw_autoload_cfg`), которая автоматически загружает последний сохранённый или загруженный конфиг. Если её отключить, игровые настройки и бинды сбрасываются к значениям по умолчанию, а язык интерфейса, тема и размер меню, бинд открытия меню и настройка показа списка обновлений сохраняются между сессиями.
 
 ---
 
-## Основные возможности версии 2.7
+## Основные возможности версии 2.7.1
 
-- **Новое и переработанное в 2.7 (`Visuals, Effects & Optimization`):**
+- **Новое и исправленное в 2.7.1 (`Hotfix`):**
+  - **Фикс значка биндов**: иконка клавиатуры больше не пропадает на всех функциях меню после назначения клавиши — она всегда стабильно отображается на всех строках (включая `Favorites`), закрытие окна бинда возвращает фокус меню, а ЛКМ/ПКМ игнорируются при захвате клавиши.
+  - **Автозагрузка последнего конфига при входе** (`Config → My configs`, `cl_nw_autoload_cfg`, включена по умолчанию): запоминает последний сохранённый или загруженный конфиг (`nw_configs/_last.txt`) и автоматически применяет его при входе на сервер без перезаписи настройки при загрузке/импорте других конфигов.
+- **Из версии 2.7 (`Visuals, Effects & Optimization`):**
   - **Стрелки вне экрана OOF** (`ESP → Lines`): изогнутый неоновый стиль Neverwin, пульсация от дистанции, мягкий ореол и вывод расстояния в метрах.
   - **Новые флаги ESP** (`ESP → Info`): теги `ZOOM`, активный `BT` (Backtrack) и высокий pitch `AA` (Anti-Aim).
   - **3D-таймер гранат и радиус взрыва** (`ESP → Extra`): круговой индикатор обратного отсчёта с секундами над летящей гранатой и двойное пульсирующее 3D-кольцо зоны поражения.

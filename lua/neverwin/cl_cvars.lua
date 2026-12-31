@@ -6,6 +6,7 @@ local persistentCvars = {
     cl_nw_language = true,
     cl_nw_changelog = true,
     cl_nw_startup_anim = true,
+    cl_nw_autoload_cfg = true,
     cl_nw_ui_theme = true,
     cl_nw_ui_nl_compact = true,
     cl_nw_ui_rainbow = true,
@@ -860,3 +861,4 @@ CreateConVar("cl_nw_tp_smooth",         "1",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_tp_right",          "0",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_bind_notify",       "0",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_startup_anim",      "1",    {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_autoload_cfg",      "1",    {FCVAR_ARCHIVE})

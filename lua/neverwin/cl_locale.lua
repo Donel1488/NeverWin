@@ -1047,6 +1047,7 @@ Remove viewmodel bob & sway|Убрать раскачку рук при ходь
 Startup animation|Анимация запуска
 Show startup animation on join|Анимация запуска при входе на сервер
 Preview startup animation|Показать анимацию запуска
+Auto-load last config on join|Автозагрузка последнего конфига при входе
 LOADED|ЗАГРУЖЕН
 Press [%s] to open menu|Нажми [%s] чтобы открыть меню
 Delete|Удалить

@@ -576,21 +576,41 @@ local function attachGearChild(parent, childRow, kind, colorCvars)
     if owner.UpdateInlineLayout then owner:UpdateInlineLayout(owner:GetWide(), owner:GetTall()) end
 end
 
-local function drawBindKeycapIcon(x, y, col, filled)
+local function drawBindKeycapIcon(x, y, col, filled, hov)
     if not (draw and draw.RoundedBox and surface and surface.SetDrawColor and surface.DrawRect) then return end
-    draw.RoundedBox(3, x, y + 2, 16, 12, Color(col.r, col.g, col.b, filled and 220 or 115))
-    draw.RoundedBox(2, x + 1, y + 3, 14, 10, filled and Color(col.r, col.g, col.b, 55) or NW.skin.row)
-    surface.SetDrawColor(col.r, col.g, col.b, filled and 245 or 190)
+    local brdA = filled and 235 or (hov and 195 or 95)
+    local keyA = filled and 255 or (hov and 235 or 130)
+    draw.RoundedBox(2, x, y + 2, 16, 12, Color(col.r, col.g, col.b, brdA))
+    draw.RoundedBox(2, x + 1, y + 3, 14, 10, filled and Color(col.r, col.g, col.b, 70) or NW.skin.row)
+    surface.SetDrawColor(col.r, col.g, col.b, keyA)
     surface.DrawRect(x + 3, y + 5, 2, 2)
     surface.DrawRect(x + 7, y + 5, 2, 2)
     surface.DrawRect(x + 11, y + 5, 2, 2)
     surface.DrawRect(x + 5, y + 9, 6, 2)
 end
 
-local function closeBindPopup()
+local lastClosedBindCvar, lastClosedBindAt = nil, -10
+
+local function closeBindPopup(fromOutside)
     if IsValid(NW.ActiveBindPopup) then
-        NW.ActiveBindPopup:Remove()
+        local popup = NW.ActiveBindPopup
+        local now = CurTime and CurTime() or 0
+        lastClosedBindCvar = fromOutside and popup.bindCvar or nil
+        lastClosedBindAt = fromOutside and now or -10
+        if popup.trapping or (IsValid(NW._activeTrap) and NW._activeTrap.HasParent and NW._activeTrap:HasParent(popup)) then
+            NW.skin.listening = false
+            NW._activeTrap = nil
+        end
+        if input and input.IsKeyTrapping and input.IsKeyTrapping() and input.CheckKeyTrapping then
+            pcall(input.CheckKeyTrapping)
+        end
         NW.ActiveBindPopup = nil
+        popup:Remove()
+        if IsValid(NW.MainFrame) then
+            if NW.MainFrame.MoveToFront then NW.MainFrame:MoveToFront() end
+            if NW.MainFrame.SetMouseInputEnabled then NW.MainFrame:SetMouseInputEnabled(true) end
+            if NW.MainFrame.SetKeyboardInputEnabled then NW.MainFrame:SetKeyboardInputEnabled(true) end
+        end
     end
 end
 NW.closeBindPopup = closeBindPopup
@@ -598,6 +618,11 @@ NW.closeBindPopup = closeBindPopup
 function NW.openBindPopup(anchor, spec)
     if not (spec and spec.cvar and NW.addCustomBind and NW.getCustomBindsFor) then return end
     local cvar = spec.cvar
+    local now = CurTime and CurTime() or 0
+    if lastClosedBindCvar == cvar and (now - lastClosedBindAt) < 0.18 then
+        lastClosedBindCvar = nil
+        return
+    end
     if IsValid(NW.ActiveBindPopup) and NW.ActiveBindPopup.bindCvar == cvar then
         closeBindPopup()
         return
@@ -744,9 +769,10 @@ function NW.openBindPopup(anchor, spec)
                 win.trapping = false
                 NW.skin.listening = false
                 if NW._activeTrap == self then NW._activeTrap = nil end
-                if k == KEY_ESCAPE then return end
+                if k == KEY_ESCAPE or k == MOUSE_LEFT or k == MOUSE_RIGHT then return end
                 if k == KEY_BACKSPACE or k == KEY_DELETE then k = 0 end
                 NW.updateCustomBind(b.id, { key = k })
+                win.openedAt = CurTime and CurTime() or 0
             end
             keyBtn.OnRemove = function(self)
                 if self.trap then
@@ -929,7 +955,7 @@ function NW.openBindPopup(anchor, spec)
             and vgui and vgui.GetHoveredPanel then
             local hp = vgui.GetHoveredPanel()
             if IsValid(hp) and hp ~= self and (not hp.HasParent or not hp:HasParent(self)) then
-                closeBindPopup()
+                closeBindPopup(true)
             end
         end
     end
@@ -938,18 +964,26 @@ function NW.openBindPopup(anchor, spec)
 end
 
 local function attachInlineBindButton(row, spec)
-    if not (spec and spec.cvar and spec.cvar ~= "" and NW.addCustomBind) then return end
+    if not (spec and spec.cvar and spec.cvar ~= "") then return end
     local btn = vgui.Create("DButton", row)
     btn:SetText("")
     btn:SetSize(20, 16)
+    if btn.SetZPos then btn:SetZPos(10) end
     row.bindBtn = btn
     btn.Paint = function(self, w, h)
-        local hasBind = NW.hasCustomBind and NW.hasCustomBind(spec.cvar)
-        local hov = self:IsHovered() or (row.IsHovered and row:IsHovered())
-        if not hasBind and not hov then return end
+        local hasBind = NW.hasCustomBind and NW.hasCustomBind(spec.cvar) or false
+        local selfHov = self:IsHovered()
+        local hov = selfHov or (row.IsHovered and row:IsHovered()) or (row.IsChildHovered and row:IsChildHovered()) or false
+        if not hov and gui and gui.MouseX and gui.MouseY and row.LocalToScreen and row.GetWide and row.GetTall then
+            local rx, ry = row:LocalToScreen(0, 0)
+            local mx, my = gui.MouseX(), gui.MouseY()
+            if type(rx) == "number" and type(ry) == "number" and mx >= rx and mx <= rx + row:GetWide() and my >= ry and my <= ry + row:GetTall() then
+                hov = true
+            end
+        end
         local ac = NW.skin.accent
-        local col = hasBind and ac or (self:IsHovered() and NW.skin.text or NW.skin.dim)
-        drawBindKeycapIcon(2, 0, col, hasBind)
+        local col = hasBind and ac or (selfHov and NW.skin.text or NW.skin.dim)
+        drawBindKeycapIcon(2, 0, col, hasBind, hov)
     end
     btn.DoClick = function()
         NW.openBindPopup(btn, spec)
@@ -1011,6 +1045,10 @@ local function addToggle(parent, label, cvar, exclusive)
     end
 
     function row:Paint(w, h)
+        if self._bindLayW ~= w then
+            self._bindLayW = w
+            self:UpdateInlineLayout(w, h)
+        end
         local on = cvarOn(cvar)
         local ft = FrameTime()
         self.anim  = Lerp(math.min(ft * 14, 1), self.anim, on and 1 or 0)
@@ -1056,7 +1094,7 @@ local function addToggle(parent, label, cvar, exclusive)
     end
 
     attachFavoriteStar(row, cvar, 9)
-    if cvar and not parent.isFavorites then
+    if cvar and NW.favoriteSpecs[cvar] then
         attachInlineBindButton(row, NW.favoriteSpecs[cvar])
     end
 
@@ -1148,7 +1186,7 @@ local function addSlider(parent, label, cvar, min, max, dec)
         draw.RoundedBox(4, kx - 4, ny - 2, 8, 8, color_white)
     end
     attachFavoriteStar(row, cvar, 6)
-    if cvar and not parent.isFavorites then
+    if cvar and NW.favoriteSpecs[cvar] then
         attachInlineBindButton(row, NW.favoriteSpecs[cvar])
     end
     attachGearChild(parent, row, "slider")
@@ -1201,6 +1239,10 @@ local function addCombo(parent, label, cvar, options, valueOffset)
     function row:Paint(w, h)
         local bw, bh = math.Clamp(math.floor(w * 0.46), 132, 210), 24
         local bx, by = w - 12 - bw, (h - bh) / 2
+        if IsValid(self.bindBtn) and self._bindLayW ~= w then
+            self._bindLayW = w
+            self.bindBtn:SetPos(math.max(24, bx - 24), math.floor((h - 16) * 0.5))
+        end
         local open = IsValid(popup)
         drawLabel(label, math.max(48, bx - (IsValid(self.bindBtn) and 54 or 32)), h / 2, nil, 22)
         draw.RoundedBox(NW.skin.r, bx, by, bw, bh, (self:IsHovered() or open) and NW.skin.accent or NW.skin.line)
@@ -1258,7 +1300,7 @@ local function addCombo(parent, label, cvar, options, valueOffset)
         RunConsoleCommand(cvar, tostring((idx() - 1) % #options + valueOffset))
     end
     attachFavoriteStar(row, cvar, 9)
-    if cvar and not parent.isFavorites then
+    if cvar and NW.favoriteSpecs[cvar] then
         attachInlineBindButton(row, NW.favoriteSpecs[cvar])
     end
     attachGearChild(parent, row, "combo")

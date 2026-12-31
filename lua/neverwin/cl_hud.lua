@@ -96,7 +96,7 @@ hook.Add("HUDPaint", "nw_watermark", function()
     local show_logo = cvarOn("cl_nw_watermark_logo")
     local brandParts = {}
     if cvarOn("cl_nw_watermark_brand") then brandParts[#brandParts + 1] = "neverwin" end
-    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.7") end
+    if cvarOn("cl_nw_watermark_version") then brandParts[#brandParts + 1] = tostring(NW_VERSION or "2.7.1") end
     local brand = table.concat(brandParts, "  /  ")
     if #items == 0 and not show_logo and brand == "" then return end
 
@@ -2012,7 +2012,7 @@ if hook and hook.Add then
         local a = math.Round(255 * alphaFrac)
         if a <= 1 then return end
 
-        local titleTxt = "NEVERWIN " .. tostring(NW_VERSION or "2.7") .. "  ·  " .. (NW.L and NW.L("LOADED") or "LOADED")
+        local titleTxt = "NEVERWIN " .. tostring(NW_VERSION or "2.7.1") .. "  ·  " .. (NW.L and NW.L("LOADED") or "LOADED")
         local subFmt = NW.L and NW.L("Press [%s] to open menu") or "Press [%s] to open menu"
         local subTxt = string.format(subFmt, menuBindKeyLabel())
 

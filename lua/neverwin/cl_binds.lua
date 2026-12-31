@@ -167,6 +167,7 @@ end
 
 local function loadCustomBinds()
     NW.customBinds = {}
+    rebuildCustomBindCounts()
     if not (file and file.Exists and file.Read and util and util.JSONToTable) then return end
     if not file.Exists(CUSTOM_BINDS_FILE, "DATA") then return end
     local ok, tbl = pcall(util.JSONToTable, file.Read(CUSTOM_BINDS_FILE, "DATA") or "")

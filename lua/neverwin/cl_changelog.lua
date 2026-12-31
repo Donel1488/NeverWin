@@ -3,6 +3,14 @@ local draw = NW.localizedDraw()
 
 NW.changelog = {
     {
+        ver = "2.7.1", date = "31.12.2026", title = "2.7.1 — Hotfix",
+        titleRu = "2.7.1 — Исправления",
+        items = {
+            "Fixed inline keybind button disappearing across menu controls after binding a key: the keyboard icon now stays reliably visible on all rows (including Favorites), popup closing cleanly restores menu focus/input, and LMB/RMB are ignored during key trapping.",
+            "Added Auto-load last config on join (Config > My configs, enabled by default): remembers the last saved or loaded config and automatically loads it on server join without overwriting the toggle when loading or importing configs.",
+        },
+    },
+    {
         ver = "2.7", date = "27.12.2026", title = "2.7 — Visuals, Effects & Optimization",
         titleRu = "2.7 — Визуалы, эффекты и оптимизация",
         items = {
@@ -187,6 +195,10 @@ NW.changelog = {
 }
 
 NW.changelogRu = {
+    ["2.7.1"] = {
+        "Исправлено пропадание значка клавиатуры (кнопки бинда) на всех функциях меню после назначения клавиши: иконка теперь всегда стабильно отображается на всех строках (включая Избранное), закрытие окна бинда возвращает фокус меню, а ЛКМ/ПКМ игнорируются при захвате клавиши.",
+        "Добавлена автозагрузка последнего конфига при входе на сервер (Конфиг → Мои конфиги, включена по умолчанию): запоминает последний сохранённый или загруженный конфиг и автоматически применяет его при входе без сброса настройки при загрузке/импорте других конфигов.",
+    },
     ["2.7"] = {
         "Обновлены стрелки вне экрана OOF (ESP → Линии): добавлен стиль изогнутого свечения Neverwin, пульсация, мягкий неоновый ореол и показ дистанции в метрах рядом со стрелкой.",
         "Расширены флаги ESP (ESP → Инфо): добавлены теги ZOOM, активного бэктрека (BT) и анти-аима по наклону (AA) в дополнение к броне, перезарядке, прыжку, приседу, голосу, админу, ботам и AFK.",

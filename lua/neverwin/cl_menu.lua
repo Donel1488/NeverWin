@@ -1294,7 +1294,7 @@ local function buildConfigLibrary(pg)
     dropdown(pg, "Selected config", function()
         return selected or NW.L("(no configs yet)")
     end, function(menu)
-        refresh(NW.selectedConfig)
+        refresh(NW.selectedConfig or (NW.getLastConfig and NW.getLastConfig()))
         for _, name in ipairs(listConfigs()) do
             dropdownOption(menu, name, name == selected, function() refresh(name) end)
         end
@@ -1338,7 +1338,7 @@ local function buildConfigLibrary(pg)
         NW.selectedConfig = selected
         for _, control in ipairs({remove, update, load}) do control:SetEnabled(selected ~= nil) end
     end
-    refresh(NW.selectedConfig)
+    refresh(NW.selectedConfig or (NW.getLastConfig and NW.getLastConfig()))
     local form = vgui.Create("DPanel", canvas)
     form:Dock(TOP)
     form:DockMargin(0, 4, 8, 6)
@@ -1358,6 +1358,7 @@ local function buildConfigLibrary(pg)
     entry:DockMargin(0, 0, 0, 0)
     entry.OnEnter = create
     NW.indexMenuControl(pg, form, "Create config")
+    addToggle(pg, "Auto-load last config on join", "cl_nw_autoload_cfg")
 end
 
 local function buildSoundPicker(parent)
@@ -1508,7 +1509,7 @@ local function OpenNeverwinMenu()
         end
         if cvarOn("cl_nw_menu_hat") then NW.drawHolidayHat(15, 7, 27) end
         draw.SimpleText("NEVERWIN", "nw_ui_tab", 52, 26, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        local verTxt = tostring(NW_VERSION or "2.7")
+        local verTxt = tostring(NW_VERSION or "2.7.1")
         surface.SetFont("nw_ui_cat")
         local vw = surface.GetTextSize(verTxt) + 10
         draw.RoundedBox(4, 52, 37, vw, 15, Color(ac.r, ac.g, ac.b, 36))
@@ -1543,7 +1544,7 @@ local function OpenNeverwinMenu()
         draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.line)
         draw.RoundedBox(6, 11, cy + 1, w - 22, 44, NW.skin.row)
         _G.draw.SimpleText(utf8Head(nick, 13), "nw_ui_small", 56, cy + 15, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.7"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.7.1"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.RoundedBox(4, 42, cy + 31, 8, 8, NW.skin.row)
         draw.RoundedBox(3, 43, cy + 32, 6, 6, NW.skin.on)
     end
