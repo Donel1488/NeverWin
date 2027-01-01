@@ -1052,6 +1052,11 @@ LOADED|ЗАГРУЖЕН
 Press [%s] to open menu|Нажми [%s] чтобы открыть меню
 Delete|Удалить
 Dr. Kleiner (Default)|Кляйнер (по умолчанию)
+Interface|Интерфейс
+Interface style|Стиль интерфейса
+GameSense|GameSense
+Glass menu|Стеклянное меню (Glass)
+Glass blur strength|Сила размытия стекла
 ]=]
 for line in string.gmatch(catalog, "[^\n]+") do
     local key, value = string.match(line, "^(.-)|(.*)$")

@@ -162,6 +162,7 @@ local function loadConfig(name)
 
     setLastConfig(name)
     NW.selectedConfig = name
+    if NW.applyTheme then NW.applyTheme() end
     notify("Конфиг загружен: " .. name)
     return true
 end
@@ -541,6 +542,7 @@ local function importConfig(text)
         NW.importCustomBinds(type(data._custom_binds) == "string" and data._custom_binds or "")
     end
 
+    if NW.applyTheme then NW.applyTheme() end
     notify("Конфиг импортирован")
     return true
 end
@@ -552,6 +554,7 @@ local function resetAll()
         if c then c:SetString(c:GetDefault()) end
     end
     if NW.clearCustomBinds then NW.clearCustomBinds() end
+    if NW.applyTheme then NW.applyTheme() end
     notify("Все настройки сброшены")
 end
 
@@ -625,6 +628,35 @@ local THEME_PRESETS = {
 
 NW.themeNames = {}
 for i, p in ipairs(THEME_PRESETS) do NW.themeNames[i] = p.name end
+NW.uiStyleNames = { "Neverwin", "GameSense" }
+
+local SKEET_PALETTE = {
+    bg = Color(23, 23, 23),
+    panel = Color(17, 17, 17),
+    row = Color(35, 35, 35),
+    rowHov = Color(48, 48, 48),
+    line = Color(46, 46, 46),
+    text = Color(212, 212, 212),
+    dim = Color(140, 140, 140),
+}
+
+cvars.AddChangeCallback("cl_nw_ui_style", function(_, _, new)
+    if NW._loadingConfig then return end
+    local st = tonumber(new) or 0
+    if st == 1 then
+        RunConsoleCommand("cl_nw_ui_r", "149")
+        RunConsoleCommand("cl_nw_ui_g", "184")
+        RunConsoleCommand("cl_nw_ui_b", "6")
+    else
+        local idx = math.Clamp(cvarInt("cl_nw_ui_theme", 1), 1, #THEME_PRESETS)
+        local p = THEME_PRESETS[idx]
+        if p and p.defR then
+            RunConsoleCommand("cl_nw_ui_r", tostring(p.defR))
+            RunConsoleCommand("cl_nw_ui_g", tostring(p.defG))
+            RunConsoleCommand("cl_nw_ui_b", tostring(p.defB))
+        end
+    end
+end, "nw_style_accent_sync")
 
 cvars.AddChangeCallback("cl_nw_ui_theme", function(_, _, new)
     if NW._loadingConfig then return end
@@ -647,19 +679,25 @@ local function setUiCvar(name, val)
 end
 local function applyTheme()
     if not NW.skin then return end
+    local skeet = cvarInt("cl_nw_ui_style", 0) == 1
+    local glass = cvarOn("cl_nw_ui_glass")
+    local blur = math.Clamp(cvarInt("cl_nw_ui_glass_blur", 1), 0, 10)
     local idx = math.Clamp(cvarInt("cl_nw_ui_theme", 1), 1, #THEME_PRESETS)
     local p = THEME_PRESETS[idx]
-    local old = legacyAccents[idx]
+    local src = skeet and SKEET_PALETTE or p
     local curR, curG, curB = cvarInt("cl_nw_ui_r"), cvarInt("cl_nw_ui_g"), cvarInt("cl_nw_ui_b")
-    if idx == 1 and curR == 0 and curG == 168 and curB == 255 then old = {0,168,255} end
-    if old and curR == old[1] and curG == old[2] and curB == old[3] then
-        setUiCvar("cl_nw_ui_r", p.defR)
-        setUiCvar("cl_nw_ui_g", p.defG)
-        setUiCvar("cl_nw_ui_b", p.defB)
-        curR, curG, curB = p.defR, p.defG, p.defB
+    if not skeet then
+        local old = legacyAccents[idx]
+        if idx == 1 and curR == 0 and curG == 168 and curB == 255 then old = {0,168,255} end
+        if old and curR == old[1] and curG == old[2] and curB == old[3] then
+            setUiCvar("cl_nw_ui_r", p.defR)
+            setUiCvar("cl_nw_ui_g", p.defG)
+            setUiCvar("cl_nw_ui_b", p.defB)
+            curR, curG, curB = p.defR, p.defG, p.defB
+        end
     end
     for _, k in ipairs(THEME_KEYS) do
-        local c, v = NW.skin[k], p[k]
+        local c, v = NW.skin[k], src[k]
         if not c then
             NW.skin[k] = Color(v.r, v.g, v.b)
         else
@@ -667,8 +705,18 @@ local function applyTheme()
         end
     end
 
-    local a = math.Round(math.Clamp(cvarInt("cl_nw_ui_opacity", 100), 50, 100) / 100 * 255)
-    NW.skin.bg.a, NW.skin.panel.a, NW.skin.row.a, NW.skin.rowHov.a = a, a, a, a
+    local op = math.Clamp(cvarInt("cl_nw_ui_opacity", 100), 50, 100) / 100
+    if glass then
+        NW.skin.bg.a = math.floor(48 * op + 0.5)
+        NW.skin.panel.a = math.floor(38 * op + 0.5)
+        NW.skin.row.a = math.floor(54 * op + 0.5)
+        NW.skin.rowHov.a = math.floor(88 * op + 0.5)
+        NW.skin.line.a = 95
+    else
+        local a = math.floor(op * 255 + 0.5)
+        NW.skin.bg.a, NW.skin.panel.a, NW.skin.row.a, NW.skin.rowHov.a = a, a, a, a
+        NW.skin.line.a = 255
+    end
 
     local ac = NW.skin.accent
     if not ac then
@@ -682,24 +730,25 @@ local function applyTheme()
         ac.r, ac.g, ac.b = curR, curG, curB
     end
 
-    NW.skin.sec = p.sec or ac
+    NW.skin.skeet = skeet
+    NW.skin.glass = glass
+    NW.skin.glassBlur = blur
+    NW.skin.sec = skeet and ac or (p.sec or ac)
     NW.skin.fx  = p.fx or "minimal"
-    NW.skin.tag = p.tag or "Neverwin  |  lifetime"
-    NW.skin.sub = p.sub or "GRAPHITE"
-    NW.skin.r   = cvarInt("cl_nw_ui_radius", 4)
-    NW.skin.wr  = cvarInt("cl_nw_ui_wradius", 8)
+    NW.skin.tag = skeet and "gamesense  |  neverwin" or (p.tag or "Neverwin  |  lifetime")
+    NW.skin.sub = skeet and "GAMESENSE" or (p.sub or "GRAPHITE")
+    NW.skin.r   = skeet and 0 or cvarInt("cl_nw_ui_radius", 4)
+    NW.skin.wr  = skeet and 0 or cvarInt("cl_nw_ui_wradius", 8)
     NW.skin.nl  = true
-    NW.skin.frost = p.frost == true
+    NW.skin.frost = (not skeet) and (p.frost == true)
+    if NW.onUiStyleChanged then NW.onUiStyleChanged() end
 end
 
 local styleCvars = {
+    "cl_nw_ui_style", "cl_nw_ui_glass", "cl_nw_ui_glass_blur",
     "cl_nw_ui_theme", "cl_nw_ui_nl_compact", "cl_nw_ui_rainbow", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b",
     "cl_nw_ui_radius", "cl_nw_ui_wradius", "cl_nw_ui_opacity",
     "cl_nw_ui_w", "cl_nw_ui_h", "cl_nw_ui_x", "cl_nw_ui_y",
-    "cl_nw_menu_hat", "cl_nw_watermark_hat", "cl_nw_menu_snow",
-    "cl_nw_menu_garland", "cl_nw_menu_garland_mode", "cl_nw_menu_tree",
-    "cl_nw_ny_widget", "cl_nw_ny_x", "cl_nw_ny_y",
-    "cl_nw_holiday_sounds", "cl_nw_holiday_vol",
     "cl_nw_watermark_brand", "cl_nw_watermark_version", "cl_nw_watermark_name", "cl_nw_watermark_ping", "cl_nw_watermark_logo", "cl_nw_watermark_fps", "cl_nw_watermark_time",
     "cl_nw_watermark_bg", "cl_nw_watermark_radius", "cl_nw_watermark_rainbow",
     "cl_nw_watermark_r", "cl_nw_watermark_g", "cl_nw_watermark_b",
@@ -710,6 +759,7 @@ local function resetStyle()
         local c = GetConVar(cv)
         if c then c:SetString(c:GetDefault()) end
     end
+    applyTheme()
     notify("Стиль меню сброшен")
 end
 
@@ -756,6 +806,6 @@ NW.autoLoadLastConfig = autoLoadLastConfig
 NW.applyTheme = applyTheme
 NW.resetStyle = resetStyle
 if NW.skin and NW.skin.bg then applyTheme() end
-for _, cv in ipairs({ "cl_nw_ui_theme", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b", "cl_nw_ui_rainbow", "cl_nw_ui_opacity", "cl_nw_ui_radius", "cl_nw_ui_wradius" }) do
+for _, cv in ipairs({ "cl_nw_ui_style", "cl_nw_ui_glass", "cl_nw_ui_glass_blur", "cl_nw_ui_theme", "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b", "cl_nw_ui_rainbow", "cl_nw_ui_opacity", "cl_nw_ui_radius", "cl_nw_ui_wradius" }) do
     cvars.AddChangeCallback(cv, function() applyTheme() end, "nw_theme_live_" .. cv)
 end

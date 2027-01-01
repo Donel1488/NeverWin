@@ -28,13 +28,15 @@ local cvar_list = {
     { name = "cl_nw_killfx", type = "int" },
     { name = "cl_weapon_doubletap", type = "bool" },
     { name = "cl_nw_rage_bhop", type = "bool" }, { name = "cl_nw_rage_boost", type = "int" }, { name = "cl_nw_rage_max", type = "int" },
-    { name = "cl_nw_clientside", type = "bool" }, { name = "cl_nw_bt_mode", type = "int" },
+    { name = "cl_nw_bt_mode", type = "int" },
     { name = "cl_nw_backtrack", type = "bool" }, { name = "cl_nw_backtrack_ms", type = "int" },
 }
 
+local lastSyncedCsMode = nil
 local function send_settings()
     if util.NetworkStringToID("weapon_sync_settings") == 0 then return end
     local c = NW.local_cfg()
+    lastSyncedCsMode = c.cs_mode
     net.Start("weapon_sync_settings")
         net.WriteBool(c.master_active)
         net.WriteBool(c.aimbot_toggle)
@@ -79,6 +81,17 @@ end
 hook.Add("InitPostEntity", "weapon_initial_sync", function()
     timer.Simple(2, send_settings)
 end)
+
+if timer and timer.Create then
+    timer.Create("nw_sv_mode_watch", 0.5, 0, function()
+        if NW.csMode then
+            local cur = NW.csMode()
+            if lastSyncedCsMode ~= nil and cur ~= lastSyncedCsMode then
+                send_settings()
+            end
+        end
+    end)
+end
 
 surface.CreateFont("esp_font_roboto_small",  { font = "Roboto", size = 11, weight = 600, antialias = true, extended = true })
 surface.CreateFont("esp_font_roboto_medium", { font = "Roboto", size = 14, weight = 700, antialias = true, extended = true })

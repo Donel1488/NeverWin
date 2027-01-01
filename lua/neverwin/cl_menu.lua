@@ -227,6 +227,16 @@ do
 
         function pf:Paint(w, h)
             local ac = NW.skin.accent
+            if NW.skin.skeet then
+                if NW.drawSkeetFrame then NW.drawSkeetFrame(self, w, h) end
+                return
+            end
+            if NW.skin.glass and NW.drawGlassBackdrop then NW.drawGlassBackdrop(self, w, h, NW.skin.wr) end
+            if NW.skin.glass then
+                draw.RoundedBox(NW.skin.wr, 1, 1, w - 2, h - 2, NW.skin.bg)
+                if NW.drawGlassHighlight then NW.drawGlassHighlight(1, 1, w - 2, h - 2, NW.skin.wr) end
+                return
+            end
             draw.RoundedBox(NW.skin.wr + 1, 0, 0, w, h, Color(ac.r, ac.g, ac.b, 38))
             draw.RoundedBox(NW.skin.wr, 0, 0, w, h, NW.skin.line)
             draw.RoundedBox(NW.skin.wr, 1, 1, w - 2, h - 2, NW.skin.bg)
@@ -237,6 +247,14 @@ do
         phead:SetTall(38)
         phead.Paint = function(self, w, h)
             local ac = NW.skin.accent
+            if NW.skin.skeet then
+                surface.SetDrawColor(NW.skin.panel)
+                surface.DrawRect(6, 8, math.max(0, w - 12), math.max(0, h - 8))
+                surface.SetDrawColor(46, 46, 46, 255)
+                surface.DrawRect(6, h - 1, math.max(0, w - 12), 1)
+                draw.SimpleText("ESP PREVIEW", "nw_skeet_title", 14, h * 0.5 + 3, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                return
+            end
             draw.RoundedBoxEx(NW.skin.wr, 1, 1, w - 2, h - 1, NW.skin.panel, true, true, false, false)
             draw.RoundedBox(2, 12, (h - 14) * 0.5, 3, 14, ac)
             draw.SimpleText("ESP PREVIEW", "nw_ui_tab", 22, h * 0.5, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
@@ -1432,8 +1450,8 @@ local function OpenNeverwinMenu()
     NW.MainFrame:MakePopup()
     NW.MainFrame:SetAlpha(0)
     NW.MainFrame:AlphaTo(255, 0.15, 0)
-    if NW.playHolidaySound then NW.playHolidaySound("open") end
     NW.MainFrame.OnRemove = function()
+        NW.onUiStyleChanged = nil
         if NW.closeBindPopup then NW.closeBindPopup() end
         if IsValid(NW.EspPreviewFrame) then
             NW.EspPreviewFrame:Remove()
@@ -1442,7 +1460,27 @@ local function OpenNeverwinMenu()
     end
     NW.MainFrame.Paint = function(self, w, h)
         if cvarOn("cl_nw_ui_rainbow") and applyTheme then applyTheme() end
+        if NW.skin.skeet then
+            local sbw = 76
+            if NW.drawSkeetFrame then NW.drawSkeetFrame(self, w, h) end
+            surface.SetDrawColor(NW.skin.panel)
+            surface.DrawRect(6, 8, sbw, math.max(0, h - 14))
+            surface.SetDrawColor(NW.skin.line)
+            surface.DrawRect(6 + sbw, 8, 1, math.max(0, h - 14))
+            return
+        end
+        if NW.skin.glass and NW.drawGlassBackdrop then NW.drawGlassBackdrop(self, w, h, 0) end
         local sbw = (w < 780) and 158 or 188
+
+        if NW.skin.glass then
+            draw.RoundedBoxEx(NW.skin.wr, 1, 1, sbw, h - 2, NW.skin.panel, true, false, true, false)
+            draw.RoundedBoxEx(NW.skin.wr, sbw + 2, 1, math.max(0, w - sbw - 3), h - 2, NW.skin.bg, false, true, false, true)
+            surface.SetDrawColor(NW.skin.line)
+            surface.DrawRect(sbw + 1, 1, 1, h - 2)
+            if NW.drawGlassHighlight then NW.drawGlassHighlight(1, 1, w - 2, h - 2, NW.skin.wr) end
+            if NW.skin.frost and NW.drawWinterFrost then NW.drawWinterFrost(w, h) end
+            return
+        end
 
         draw.RoundedBox(NW.skin.wr, 0, 0, w, h, NW.skin.line)
         draw.RoundedBox(NW.skin.wr, 1, 1, w - 2, h - 2, NW.skin.bg)
@@ -1453,7 +1491,6 @@ local function OpenNeverwinMenu()
         if NW.skin.frost and NW.drawWinterFrost then NW.drawWinterFrost(w, h) end
     end
     NW.MainFrame.PaintOver = function(self, w, h)
-        if cvarOn("cl_nw_menu_garland") and NW.drawHolidayGarland then NW.drawHolidayGarland(w, h) end
         local ac = NW.skin.accent
         surface.SetDrawColor(ac.r, ac.g, ac.b, self.resizing and 240 or 135)
         for i = 0, 2 do
@@ -1500,6 +1537,17 @@ local function OpenNeverwinMenu()
     attachWindowDrag(sideBrand)
     sideBrand.Paint = function(self, w, h)
         local ac = NW.skin.accent
+        if NW.skin.skeet then
+            surface.SetFont("nw_skeet_title")
+            local gw = surface.GetTextSize("game") or 30
+            local sw = surface.GetTextSize("sense") or 34
+            local sx = math.floor((w - (gw + sw)) * 0.5)
+            _G.draw.SimpleText("game", "nw_skeet_title", sx, math.floor(h * 0.5), color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            _G.draw.SimpleText("sense", "nw_skeet_title", sx + gw, math.floor(h * 0.5), ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            surface.SetDrawColor(NW.skin.line)
+            surface.DrawRect(8, h - 1, math.max(0, w - 16), 1)
+            return
+        end
         if NW.LOGO_MAT and not NW.LOGO_MAT:IsError() then
             surface.SetMaterial(NW.LOGO_MAT)
             surface.SetDrawColor(255, 255, 255, 255)
@@ -1507,9 +1555,8 @@ local function OpenNeverwinMenu()
         else
             draw.SimpleText("N", "nw_ui_tab", 29, 35, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
         end
-        if cvarOn("cl_nw_menu_hat") then NW.drawHolidayHat(15, 7, 27) end
         draw.SimpleText("NEVERWIN", "nw_ui_tab", 52, 26, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        local verTxt = tostring(NW_VERSION or "2.7.1")
+        local verTxt = tostring(NW_VERSION or "2.7.2")
         surface.SetFont("nw_ui_cat")
         local vw = surface.GetTextSize(verTxt) + 10
         draw.RoundedBox(4, 52, 37, vw, 15, Color(ac.r, ac.g, ac.b, 36))
@@ -1528,23 +1575,48 @@ local function OpenNeverwinMenu()
         surface.DrawOutlinedRect(0, 0, w, h)
     end
 
+    local pages, tabs, searchEntries, sideCats = {}, {}, {}, {}
+
     function sidebar:PerformLayout(w, h)
+        if NW.skin.skeet then
+            avatar:SetVisible(false)
+            if #tabs > 0 then
+                local th = math.Clamp(math.floor((h - 44) / #tabs), 36, 52)
+                for _, tbtn in ipairs(tabs) do
+                    if IsValid(tbtn) and math.abs(tbtn:GetTall() - th) > 0.5 then
+                        tbtn:SetTall(th)
+                    end
+                end
+            end
+            return
+        end
+        avatar:SetVisible(true)
         avatar:SetPos(16, h - 46)
     end
 
     sidebar.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            avatar:SetVisible(false)
+            return
+        end
         avatar:SetVisible(true)
         local lp = LocalPlayer()
         local nick = IsValid(lp) and lp:Nick() or "player"
         local ac = NW.skin.accent
 
-        if cvarOn("cl_nw_menu_tree") and NW.drawSidebarTree then NW.drawSidebarTree(w, h) end
-
         local cy = h - 56
-        draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.line)
-        draw.RoundedBox(6, 11, cy + 1, w - 22, 44, NW.skin.row)
+        if NW.skin.glass then
+            draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.row)
+            if surface.DrawOutlinedRect then
+                surface.SetDrawColor(255, 255, 255, 32)
+                surface.DrawOutlinedRect(10, cy, w - 20, 46)
+            end
+        else
+            draw.RoundedBox(6, 10, cy, w - 20, 46, NW.skin.line)
+            draw.RoundedBox(6, 11, cy + 1, w - 22, 44, NW.skin.row)
+        end
         _G.draw.SimpleText(utf8Head(nick, 13), "nw_ui_small", 56, cy + 15, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.7.1"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText("Neverwin " .. tostring(NW_VERSION or "2.7.2"), "nw_ui_cat", 56, cy + 31, ac, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.RoundedBox(4, 42, cy + 31, 8, 8, NW.skin.row)
         draw.RoundedBox(3, 43, cy + 32, 6, 6, NW.skin.on)
     end
@@ -1570,10 +1642,27 @@ local function OpenNeverwinMenu()
     quickCfgBtn:SetSize(116, 32)
     quickCfgBtn.Paint = function(self, w, h)
         local hov = self:IsHovered()
-        local rad = math.max(NW.skin.r, 5)
-        draw.RoundedBox(rad, 0, 0, w, h, hov and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and NW.skin.rowHov or NW.skin.row)
         local cur = (NW.selectedConfig and NW.selectedConfig ~= "") and NW.selectedConfig or NW.L("Config")
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga, ha = NW.skin.glass and 64 or 255, NW.skin.glass and 95 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, hov and Color(54, 54, 54, ha) or Color(43, 43, 43, ga), hov and Color(40, 40, 40, ha) or Color(32, 32, 32, ga), hov and NW.skin.accent or Color(46, 46, 46, NW.skin.glass and 115 or 255))
+            end
+            _G.draw.SimpleText(utf8Head(cur, 11), "nw_skeet_text", 8, h / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            _G.draw.SimpleText("▾", "nw_skeet_small", w - 10, h / 2, hov and NW.skin.accent or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
+        local rad = math.max(NW.skin.r, 5)
+        if NW.skin.glass then
+            draw.RoundedBox(rad, 0, 0, w, h, hov and NW.skin.rowHov or NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if hov then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+        else
+            draw.RoundedBox(rad, 0, 0, w, h, hov and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and NW.skin.rowHov or NW.skin.row)
+        end
         _G.draw.SimpleText(utf8Head(cur, 11), "nw_ui_small", 10, h / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.SimpleText("▾", "nw_ui_small", w - 11, h / 2, NW.skin.accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
@@ -1614,9 +1703,25 @@ local function OpenNeverwinMenu()
     quickSaveBtn.Paint = function(self, w, h)
         local hov = self:IsHovered()
         local ac = NW.skin.accent
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga, ha = NW.skin.glass and 64 or 255, NW.skin.glass and 95 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, hov and Color(54, 54, 54, ha) or Color(43, 43, 43, ga), hov and Color(40, 40, 40, ha) or Color(32, 32, 32, ga), ac)
+            end
+            draw.SimpleText("Save", "nw_skeet_text", w / 2, h / 2, hov and ac or NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         local rad = math.max(NW.skin.r, 5)
-        draw.RoundedBox(rad, 0, 0, w, h, ac)
-        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and Color(ac.r, ac.g, ac.b, 62) or Color(ac.r, ac.g, ac.b, 32))
+        if NW.skin.glass then
+            draw.RoundedBox(rad, 0, 0, w, h, hov and Color(ac.r, ac.g, ac.b, 82) or Color(ac.r, ac.g, ac.b, 42))
+            if surface.DrawOutlinedRect then
+                surface.SetDrawColor(ac)
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+        else
+            draw.RoundedBox(rad, 0, 0, w, h, ac)
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, hov and Color(ac.r, ac.g, ac.b, 62) or Color(ac.r, ac.g, ac.b, 32))
+        end
         draw.SimpleText("Save", "nw_ui_small", w / 2, h / 2, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
     quickSaveBtn.DoClick = function()
@@ -1635,6 +1740,16 @@ local function OpenNeverwinMenu()
         local on = cvarOn("cl_weapon_master_active")
         self.anim = Lerp(math.min(FrameTime() * 12, 1), self.anim, on and 1 or 0)
         local col = LerpColor(self.anim, NW.skin.off, NW.skin.on)
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga, ha = NW.skin.glass and 64 or 255, NW.skin.glass and 95 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and Color(54, 54, 54, ha) or Color(43, 43, 43, ga), self:IsHovered() and Color(40, 40, 40, ha) or Color(32, 32, 32, ga), on and NW.skin.on or Color(46, 46, 46, NW.skin.glass and 115 or 255))
+            end
+            surface.SetDrawColor(col)
+            surface.DrawRect(9, math.floor(h / 2 - 3), 6, 6)
+            draw.SimpleText(on and "ENABLED" or "DISABLED", "nw_skeet_small", 22, h / 2, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            return
+        end
         local rad = math.max(NW.skin.r + 1, 6)
         draw.RoundedBox(rad, 0, 0, w, h, Color(col.r, col.g, col.b, self:IsHovered() and 62 or 34))
         draw.RoundedBox(4, 11, h / 2 - 4, 8, 8, col)
@@ -1643,13 +1758,20 @@ local function OpenNeverwinMenu()
     function master:DoClick()
         local new = not cvarOn("cl_weapon_master_active")
         RunConsoleCommand("cl_weapon_master_active", new and "1" or "0")
-        if NW.playHolidaySound then NW.playHolidaySound(new and "on" or "off") end
     end
 
     local close = vgui.Create("DButton", header)
     close:SetText("")
     close:SetSize(32, 32)
     function close:Paint(w, h)
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga = NW.skin.glass and 64 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and NW.skin.off or Color(43, 43, 43, ga), self:IsHovered() and NW.skin.off or Color(32, 32, 32, ga), Color(46, 46, 46, NW.skin.glass and 115 or 255))
+            end
+            draw.SimpleText("×", "nw_skeet_title", w / 2, h / 2 - 1, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         local rad = math.max(NW.skin.r + 1, 6)
         draw.RoundedBox(rad, 0, 0, w, h, self:IsHovered() and NW.skin.off or NW.skin.row)
         draw.SimpleText("×", "nw_ui_title", w / 2, h / 2 - 1, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -1660,19 +1782,27 @@ local function OpenNeverwinMenu()
     end
 
     function header:PerformLayout(w, h)
-        local garlandPad = cvarOn("cl_nw_menu_garland") and 4 or 0
-        local cy = math.floor((h - 32) / 2) + garlandPad
-        local rx = w - 12 - 32
+        local bh = NW.skin.skeet and 26 or 32
+        local cy = math.floor((h - bh) / 2)
+        local cw = bh
+        local mw = NW.skin.skeet and 104 or 124
+        local svw = NW.skin.skeet and 50 or 56
+        local cfw = NW.skin.skeet and 108 or 116
+        local rx = w - 12 - cw
+        close:SetSize(cw, bh)
         close:SetPos(rx, cy)
-        rx = rx - 8 - 124
+        rx = rx - 6 - mw
+        master:SetSize(mw, bh)
         master:SetPos(rx, cy)
-        rx = rx - 6 - 56
+        rx = rx - 6 - svw
+        quickSaveBtn:SetSize(svw, bh)
         quickSaveBtn:SetPos(rx, cy)
-        rx = rx - 6 - 116
+        rx = rx - 6 - cfw
+        quickCfgBtn:SetSize(cfw, bh)
         quickCfgBtn:SetPos(rx, cy)
         local sw = math.max(120, rx - 14 - 12)
         topSearchHost:SetPos(14, cy)
-        topSearchHost:SetSize(sw, 32)
+        topSearchHost:SetSize(sw, bh)
     end
 
     local holder = vgui.Create("DPanel", NW.MainFrame)
@@ -1680,7 +1810,6 @@ local function OpenNeverwinMenu()
     holder:DockMargin(14, 10, 10, 12)
     holder.Paint = function() end
 
-    local pages, tabs, searchEntries = {}, {}, {}
     local searchEntry, searchResults
 
     local function updatePreviewVisibility()
@@ -1796,7 +1925,7 @@ local function OpenNeverwinMenu()
 
             self:SetPos(nx, ny)
             self:SetSize(nw, nh)
-            local sbw = (nw < 780) and 158 or 188
+            local sbw = NW.skin.skeet and 76 or ((nw < 780) and 158 or 188)
             if sidebar:GetWide() ~= sbw then sidebar:SetWide(sbw) end
             if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
                 NW.EspPreviewFrame.SyncDock()
@@ -1806,7 +1935,7 @@ local function OpenNeverwinMenu()
             local ch = math.Clamp(cvarInt("cl_nw_ui_h", 620), 440, math.max(440, ScrH() - 10))
             if math.abs(self:GetWide() - cw) > 2 or math.abs(self:GetTall() - ch) > 2 then
                 self:SetSize(cw, ch)
-                local sbw = (cw < 780) and 158 or 188
+                local sbw = NW.skin.skeet and 76 or ((cw < 780) and 158 or 188)
                 if sidebar:GetWide() ~= sbw then sidebar:SetWide(sbw) end
                 if IsValid(NW.EspPreviewFrame) and NW.EspPreviewFrame.SyncDock then
                     NW.EspPreviewFrame.SyncDock()
@@ -1849,7 +1978,29 @@ local function OpenNeverwinMenu()
         bar:SetTall(36)
         bar:DockMargin(0, 0, 8, 10)
         bar.Paint = function(self, w, h)
+            if NW.skin.skeet then
+                if NW.skin.glass and surface.DrawOutlinedRect then
+                    surface.SetDrawColor(12, 12, 12, 120)
+                    surface.DrawOutlinedRect(0, 0, w, h)
+                    surface.SetDrawColor(46, 46, 46, 115)
+                    surface.DrawOutlinedRect(1, 1, w - 2, h - 2)
+                    surface.SetDrawColor(NW.skin.panel)
+                    surface.DrawRect(2, 2, w - 4, h - 4)
+                    return
+                end
+                surface.SetDrawColor(12, 12, 12, 255)
+                surface.DrawRect(0, 0, w, h)
+                surface.SetDrawColor(46, 46, 46, 255)
+                surface.DrawRect(1, 1, w - 2, h - 2)
+                surface.SetDrawColor(NW.skin.panel)
+                surface.DrawRect(2, 2, w - 4, h - 4)
+                return
+            end
             local rad = math.max(NW.skin.r + 2, 6)
+            if NW.skin.glass then
+                draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
+                return
+            end
             draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
             draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
         end
@@ -1872,11 +2023,26 @@ local function OpenNeverwinMenu()
             b.anim = 0
             function b:Paint(w, h)
                 self.anim = Lerp(math.min(FrameTime() * 15, 1), self.anim, self.active and 1 or 0)
-                local rad = math.max(NW.skin.r, 5)
                 local ac = NW.skin.accent
+                if NW.skin.skeet then
+                    if self.active then
+                        surface.SetDrawColor(NW.skin.row)
+                        surface.DrawRect(1, 1, w - 2, h - 2)
+                        surface.SetDrawColor(ac)
+                        surface.DrawRect(1, h - 2, w - 2, 2)
+                    elseif self:IsHovered() then
+                        surface.SetDrawColor(32, 32, 32, NW.skin.glass and 140 or 220)
+                        surface.DrawRect(1, 1, w - 2, h - 2)
+                    end
+                    draw.SimpleText(name, "nw_skeet_small", w / 2, h / 2, self.active and ac or (self:IsHovered() and NW.skin.text or NW.skin.dim), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+                    return
+                end
+                local rad = math.max(NW.skin.r, 5)
                 if self.anim > 0.02 then
-                    draw.RoundedBox(rad, 0, 0, w, h, Color(ac.r, ac.g, ac.b, math.floor(55 * self.anim)))
-                    draw.RoundedBox(rad, 1, 1, w - 2, h - 2, Color(NW.skin.rowHov.r, NW.skin.rowHov.g, NW.skin.rowHov.b, math.floor(245 * self.anim)))
+                    if not NW.skin.glass then
+                        draw.RoundedBox(rad, 0, 0, w, h, Color(ac.r, ac.g, ac.b, math.floor(55 * self.anim)))
+                    end
+                    draw.RoundedBox(rad, 1, 1, w - 2, h - 2, Color(NW.skin.rowHov.r, NW.skin.rowHov.g, NW.skin.rowHov.b, math.floor((NW.skin.glass and 95 or 245) * self.anim)))
                     draw.RoundedBox(1, 8, h - 3, w - 16, 2, Color(ac.r, ac.g, ac.b, math.floor(240 * self.anim)))
                 elseif self:IsHovered() then
                     draw.RoundedBox(rad, 0, 0, w, h, NW.skin.row)
@@ -1931,7 +2097,7 @@ local function OpenNeverwinMenu()
         local i = #pages + 1
         local cat = SIDEBAR_CATEGORIES[name]
         if cat and NW.makeSidebarCategory then
-            NW.makeSidebarCategory(sidebar, cat)
+            sideCats[#sideCats + 1] = NW.makeSidebarCategory(sidebar, cat)
         end
         local custom = "nw_icons/" .. (name == "Rage" and "aimbot" or string.lower(name)) .. ".png"
         if file.Exists("materials/" .. custom, "GAME") then icon = custom end
@@ -1973,8 +2139,6 @@ local function OpenNeverwinMenu()
     addHeader(s[1], "Backtrack")
     addToggle(s[1], "Backtrack", "cl_nw_backtrack")
     addSlider(s[1], "Backtrack window (ms)", "cl_nw_backtrack_ms", 50, 200)
-    addHeader(s[1], "Client-side mode")
-    addToggle(s[1], "Client-side mode", "cl_nw_clientside")
 
     addHeader(s[2], "Targets")
     addToggle(s[2], "Players", "cl_weapon_target_players")
@@ -2606,7 +2770,7 @@ local function OpenNeverwinMenu()
     addHeader(s[5], "Player Aura")
     addToggle(s[5], "Enable Player Aura", "cl_nw_aura")
     addToggle(s[5], "3D Aura ring & field", "cl_nw_aura_ring")
-    addCombo(s[5], "Aura style", "cl_nw_aura_style", { "Neon Ring + Glow", "Dual Rotating Rings", "Energy Waves", "3D Cylinder Barrier", "Hexagram Star", "Orbiting Spheres", "Blizzard" })
+    addCombo(s[5], "Aura style", "cl_nw_aura_style", { "Neon Ring + Glow", "Dual Rotating Rings", "Energy Waves", "3D Cylinder Barrier", "Hexagram Star", "Orbiting Spheres" })
     addSlider(s[5], "Aura radius", "cl_nw_aura_radius", 20, 200)
     addSlider(s[5], "Barrier height", "cl_nw_aura_height", 10, 80)
     addSlider(s[5], "Animation speed", "cl_nw_aura_speed", 10, 300)
@@ -2624,7 +2788,7 @@ local function OpenNeverwinMenu()
     addColorPicker(s[5], "cl_nw_aura_r2", "cl_nw_aura_g2", "cl_nw_aura_b2")
     addHeader(s[6], "Local Player Trail")
     addToggle(s[6], "Enable Player Trail", "cl_nw_trail")
-    addCombo(s[6], "Trail style", "cl_nw_trail_style", { "Neon Ribbon", "Dual Foot Beams", "Glowing Orbs", "Energy Rings", "Electric Lightning", "Blizzard" })
+    addCombo(s[6], "Trail style", "cl_nw_trail_style", { "Neon Ribbon", "Dual Foot Beams", "Glowing Orbs", "Energy Rings", "Electric Lightning" })
     addSlider(s[6], "Trail lifetime (sec)", "cl_nw_trail_time", 0.3, 6.0, 1)
     addSlider(s[6], "Trail width", "cl_nw_trail_width", 2, 40)
     addSlider(s[6], "Height offset", "cl_nw_trail_z", 0, 60)
@@ -2666,29 +2830,14 @@ local function OpenNeverwinMenu()
     addButton(s[1], "English / Русский", function()
         RunConsoleCommand("cl_nw_language", NW.language() == "ru" and "en" or "ru")
     end)
+    addHeader(s[1], "Interface")
+    addCombo(s[1], "Interface style", "cl_nw_ui_style", NW.uiStyleNames or { "Neverwin", "GameSense" })
     addCombo(s[1], "Theme", "cl_nw_ui_theme", NW.themeNames, 1)
+    addToggle(s[1], "Glass menu", "cl_nw_ui_glass")
+    addSlider(s[1], "Glass blur strength", "cl_nw_ui_glass_blur", 0, 10)
     addToggle(s[1], "Rainbow accent", "cl_nw_ui_rainbow")
     addHeader(s[1], "Accent color")
     addColorPicker(s[1], "cl_nw_ui_r", "cl_nw_ui_g", "cl_nw_ui_b")
-
-    addHeader(s[1], "New Year")
-    addToggle(s[1], "Menu logo hat", "cl_nw_menu_hat")
-    addToggle(s[1], "Player avatar hat", "cl_nw_watermark_hat")
-    addToggle(s[1], "Snow while menu is open", "cl_nw_menu_snow")
-    addToggle(s[1], "Menu garland", "cl_nw_menu_garland")
-    addCombo(s[1], "Garland mode", "cl_nw_menu_garland_mode", { "Accent", "Running", "Twinkle", "Rainbow" })
-    addToggle(s[1], "Sidebar Christmas tree", "cl_nw_menu_tree")
-    addToggle(s[1], "New Year countdown widget", "cl_nw_ny_widget")
-    addButton(s[1], "Reset countdown position", function()
-        local a, b = GetConVar("cl_nw_ny_x"), GetConVar("cl_nw_ny_y")
-        if a then a:SetInt(-1) end
-        if b then b:SetInt(14) end
-    end)
-    addToggle(s[1], "Holiday UI sounds", "cl_nw_holiday_sounds")
-    addSlider(s[1], "Holiday sound volume (%)", "cl_nw_holiday_vol", 0, 100)
-    addToggle(s[1], "Frost breath", "cl_nw_ny_breath")
-    addToggle(s[1], "Snow footprints", "cl_nw_ny_footprints")
-    addToggle(s[1], "Frosty weapon & hands", "cl_nw_ny_frost_vm")
 
     addToggle(s[2], "Compact gear rows", "cl_nw_ui_nl_compact")
     addSlider(s[2], "Element rounding", "cl_nw_ui_radius", 0, 14)
@@ -3273,6 +3422,37 @@ end)
     end
     NW.refreshFavoritesPage = populateFavorites
     populateFavorites()
+
+    local function syncMenuStyle()
+        if not IsValid(NW.MainFrame) then return end
+        local skeet = NW.skin.skeet == true
+        local fw = NW.MainFrame:GetWide()
+        NW.MainFrame:DockPadding(skeet and 6 or 0, skeet and 8 or 0, skeet and 6 or 0, skeet and 6 or 0)
+        sidebar:SetWide(skeet and 76 or ((fw < 780) and 158 or 188))
+        sideBrand:SetTall(skeet and 38 or 64)
+        header:SetTall(skeet and 40 or 64)
+        for _, cat in ipairs(sideCats) do
+            if IsValid(cat) then
+                cat:SetVisible(not skeet)
+                cat:SetTall(skeet and 0 or 16)
+                cat:DockMargin(skeet and 0 or 14, skeet and 0 or 10, skeet and 0 or 14, skeet and 0 or 2)
+            end
+        end
+        local tabH = skeet and math.Clamp(math.floor((math.max(400, NW.MainFrame:GetTall()) - 52) / math.max(1, #tabs)), 36, 52) or 34
+        for _, tbtn in ipairs(tabs) do
+            if IsValid(tbtn) then
+                tbtn:DockMargin(skeet and 0 or 10, 0, skeet and 0 or 10, skeet and 0 or 3)
+                tbtn:SetTall(tabH)
+            end
+        end
+        if IsValid(avatar) then avatar:SetVisible(not skeet) end
+        NW.MainFrame:InvalidateLayout(true)
+        sidebar:InvalidateLayout(true)
+        header:InvalidateLayout(true)
+        holder:InvalidateLayout(true)
+    end
+    NW.onUiStyleChanged = syncMenuStyle
+    syncMenuStyle()
 
     SelectTab(math.Clamp(NW.lastTab, 1, #pages))
 end

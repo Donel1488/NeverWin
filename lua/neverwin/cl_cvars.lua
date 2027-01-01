@@ -1,54 +1,6 @@
 NW = NW or {}
 
-local persistentCvars = {
-    cl_nw_bind_menu = true,
-    cl_nw_bind_notify = true,
-    cl_nw_language = true,
-    cl_nw_changelog = true,
-    cl_nw_startup_anim = true,
-    cl_nw_autoload_cfg = true,
-    cl_nw_ui_theme = true,
-    cl_nw_ui_nl_compact = true,
-    cl_nw_ui_rainbow = true,
-    cl_nw_ui_r = true,
-    cl_nw_ui_g = true,
-    cl_nw_ui_b = true,
-    cl_nw_ui_radius = true,
-    cl_nw_ui_wradius = true,
-    cl_nw_ui_opacity = true,
-    cl_nw_ui_w = true,
-    cl_nw_ui_h = true,
-    cl_nw_ui_x = true,
-    cl_nw_ui_y = true,
-    cl_nw_menu_hat = true,
-    cl_nw_menu_snow = true,
-    cl_nw_menu_garland = true,
-    cl_nw_menu_garland_mode = true,
-    cl_nw_menu_tree = true,
-    cl_nw_ny_widget = true,
-    cl_nw_ny_x = true,
-    cl_nw_ny_y = true,
-    cl_nw_ny_breath = true,
-    cl_nw_ny_footprints = true,
-    cl_nw_ny_frost_vm = false,
-    cl_nw_holiday_sounds = true,
-    cl_nw_holiday_vol = true,
-    cl_nw_watermark_hat = true,
-    cl_nw_watermark_brand = true,
-    cl_nw_watermark_version = true,
-    cl_nw_watermark_name = true,
-    cl_nw_watermark_fps = true,
-    cl_nw_watermark_time = true,
-    cl_nw_watermark_ping = true,
-    cl_nw_watermark_logo = true,
-    cl_nw_watermark_bg = true,
-    cl_nw_watermark_radius = true,
-    cl_nw_watermark_rainbow = true,
-    cl_nw_watermark_r = true,
-    cl_nw_watermark_g = true,
-    cl_nw_watermark_b = true,
-}
-NW.persistentCvars = persistentCvars
+NW.persistentCvars = nil
 
 local function stripArchiveFlags(flags)
     if type(flags) == "table" then
@@ -72,10 +24,8 @@ end
 local _CreateConVar = CreateConVar
 local function CreateConVar(name, default, flags, ...)
     allCvars[#allCvars + 1] = name
-    local keep = persistentCvars[name]
-    local resolvedFlags = keep and flags or stripArchiveFlags(flags)
-    local cvar = _CreateConVar(name, default, resolvedFlags, ...)
-    if not keep and cvar and cvar.SetString then
+    local cvar = _CreateConVar(name, default, stripArchiveFlags(flags), ...)
+    if cvar and cvar.SetString then
         cvar:SetString(tostring(default))
     end
     return cvar
@@ -553,17 +503,17 @@ CreateConVar("cl_nw_ui_h",       "620", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ui_x",       "-1",  {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ui_y",       "-1",  {FCVAR_ARCHIVE})
 
-CreateConVar("cl_nw_menu_hat", "1", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_watermark_hat", "1", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_menu_snow", "1", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_menu_garland", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_hat", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_watermark_hat", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_snow", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_garland", "0", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_menu_garland_mode", "0", {FCVAR_ARCHIVE}, "0: accent, 1: running, 2: twinkle, 3: rainbow", 0, 3)
-CreateConVar("cl_nw_menu_tree", "1", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_ny_widget", "1", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_menu_tree", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ny_widget", "0", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ny_x", "-1", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_ny_y", "14", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_holiday_sounds", "1", {FCVAR_ARCHIVE})
-CreateConVar("cl_nw_holiday_vol", "45", {FCVAR_ARCHIVE}, "Holiday UI sounds volume (%)", 0, 100)
+CreateConVar("cl_nw_holiday_sounds", "0", {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_holiday_vol", "0", {FCVAR_ARCHIVE}, "Holiday UI sounds volume (%)", 0, 100)
 CreateConVar("cl_nw_watermark_brand", "1", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_watermark_version", "1", {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_watermark_name",    "1",   {FCVAR_ARCHIVE})
@@ -862,3 +812,6 @@ CreateConVar("cl_nw_tp_right",          "0",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_bind_notify",       "0",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_startup_anim",      "1",    {FCVAR_ARCHIVE})
 CreateConVar("cl_nw_autoload_cfg",      "1",    {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ui_style",          "0",    {FCVAR_ARCHIVE}, "0: Neverwin, 1: GameSense", 0, 1)
+CreateConVar("cl_nw_ui_glass",          "0",    {FCVAR_ARCHIVE})
+CreateConVar("cl_nw_ui_glass_blur",     "1",    {FCVAR_ARCHIVE}, "Glass menu blur strength", 0, 10)

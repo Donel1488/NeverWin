@@ -108,9 +108,37 @@ function NW.addMenuSearch(holder, entries, pages, selectTab, topHost)
     input:SetHistoryEnabled(false)
     if topHost and input.SetTextInset then input:SetTextInset(26, 0) end
     input.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga = NW.skin.glass and 64 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, Color(22, 22, 22, ga), Color(32, 32, 32, ga), self:HasFocus() and NW.skin.accent or Color(46, 46, 46, NW.skin.glass and 115 or 255))
+            end
+            local textX = 8
+            if topHost and searchIconMat and (not searchIconMat.IsError or not searchIconMat:IsError()) then
+                surface.SetMaterial(searchIconMat)
+                local ic = self:HasFocus() and NW.skin.accent or NW.skin.dim
+                surface.SetDrawColor(ic.r, ic.g, ic.b, 220)
+                surface.DrawTexturedRect(7, math.floor((h - 14) * 0.5), 14, 14)
+                textX = 26
+            end
+            if self:GetValue() == "" and not self:HasFocus() then
+                draw.SimpleText("Search settings...", "nw_skeet_text", textX, h / 2,
+                    NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+            self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
+            return
+        end
         local rad = math.max(NW.skin.r, 5)
-        draw.RoundedBox(rad, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.row)
+        if NW.skin.glass then
+            draw.RoundedBox(rad, 0, 0, w, h, NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if self:HasFocus() then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+        else
+            draw.RoundedBox(rad, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.row)
+        end
         local textX = 8
         if topHost and searchIconMat and (not searchIconMat.IsError or not searchIconMat:IsError()) then
             surface.SetMaterial(searchIconMat)
@@ -126,6 +154,15 @@ function NW.addMenuSearch(holder, entries, pages, selectTab, topHost)
         self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
     end
     clear.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            if NW.drawSkeetBevelRect then
+                local ga = NW.skin.glass and 68 or 255
+                local ha = NW.skin.glass and 95 or 255
+                NW.drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and Color(54, 54, 54, ha) or Color(43, 43, 43, ga), self:IsHovered() and Color(40, 40, 40, ha) or Color(32, 32, 32, ga), self:IsHovered() and NW.skin.accent or Color(46, 46, 46, NW.skin.glass and 115 or 255))
+            end
+            draw.SimpleText("×", "nw_skeet_title", w / 2, h / 2 - 1, NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         local rad = math.max(NW.skin.r, 5)
         draw.RoundedBox(rad, 0, 0, w, h, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
         draw.SimpleText("×", "nw_ui_title", w / 2, h / 2 - 1, NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -186,6 +223,16 @@ function NW.addMenuSearch(holder, entries, pages, selectTab, topHost)
             button:SetText("")
             button:SetTooltip(entry.displayPath .. (entry.cvar and ("\n" .. entry.cvar) or ""))
             button.Paint = function(self, w, h)
+                if NW.skin.skeet then
+                    if NW.drawSkeetBevelRect then
+                        local ga = NW.skin.glass and 58 or 255
+                        local ha = NW.skin.glass and 92 or 255
+                        NW.drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and Color(48, 48, 48, ha) or Color(30, 30, 30, ga), self:IsHovered() and Color(38, 38, 38, ha) or Color(24, 24, 24, ga), self:IsHovered() and NW.skin.accent or Color(46, 46, 46, NW.skin.glass and 115 or 255))
+                    end
+                    draw.SimpleText(entry.label, "nw_skeet_text", 12, 16, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    draw.SimpleText(entry.displayPath, "nw_skeet_small", 12, 36, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                    return
+                end
                 draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
                 draw.SimpleText(entry.label, "nw_ui_text", 12, 14, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
                 draw.SimpleText(entry.displayPath, "nw_ui_small", 12, 36, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)

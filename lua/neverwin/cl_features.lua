@@ -573,7 +573,6 @@ end
 do
     local auraBeamMat = Material("effects/laser1")
     local auraGlowMat = Material("sprites/light_glow02_add")
-    local auraSnowMat = Material("neverwin/snowflake.png", "smooth mips")
     local AURA_STEPS  = 48
     local aCos, aSin  = {}, {}
     for i = 0, AURA_STEPS do
@@ -633,6 +632,7 @@ do
 
         local now    = CurTime()
         local style  = cvarInt("cl_nw_aura_style", 0)
+        if style < 0 or style > 5 then style = 0 end
         local radius = math.Clamp(cvarFloat("cl_nw_aura_radius", 55), 15, 220)
         local height = math.Clamp(cvarFloat("cl_nw_aura_height", 32), 8, 90)
         local speed  = math.Clamp(cvarFloat("cl_nw_aura_speed", 80), 0, 360)
@@ -902,52 +902,6 @@ do
                     render.DrawSprite(av1, 16, 16, auraTmpCol)
                     render.DrawSprite(av1, 7, 7, auraTmpWht)
                     if not auraBeamMat:IsError() then render.SetMaterial(auraBeamMat) end
-                end
-            end
-
-        elseif style == 6 then
-            local rot = math.rad((now * speed * 1.15) % 360)
-            local iceR, iceG, iceB = Lerp(0.55, r1, 175), Lerp(0.55, g1, 224), Lerp(0.55, b1, 255)
-
-            auraTmpCol.r, auraTmpCol.g, auraTmpCol.b, auraTmpCol.a = iceR, iceG, iceB, math.floor(alpha * 0.35)
-            av0.z = bz + 1.5
-            render.StartBeam(AURA_STEPS + 1)
-            for i = 0, AURA_STEPS do
-                av0.x, av0.y = bx + aCos[i] * R, by + aSin[i] * R
-                render.AddBeam(av0, 5.5, i / AURA_STEPS, auraTmpCol)
-            end
-            render.EndBeam()
-
-            for strand = 0, 1 do
-                local dir = strand == 0 and 1 or -1
-                local steps = 28
-                render.StartBeam(steps + 1)
-                for s = 0, steps do
-                    local frac = s / steps
-                    local a = rot * dir + strand * math.pi + frac * math.pi * 2.4
-                    local sr = R * (1.0 - frac * 0.25)
-                    local sz = 2 + frac * height
-                    local aFade = math.sin(frac * math.pi)
-                    av0.x, av0.y, av0.z = bx + math.cos(a) * sr, by + math.sin(a) * sr, bz + sz
-                    auraTmpCol.a = math.floor(alpha * 0.8 * aFade)
-                    render.AddBeam(av0, 3.2 * aFade + 0.8, frac, auraTmpCol)
-                end
-                render.EndBeam()
-            end
-
-            if not auraSnowMat:IsError() then
-                render.SetMaterial(auraSnowMat)
-                auraTmpCol.r, auraTmpCol.g, auraTmpCol.b = 225, 244, 255
-                local flakes = 18
-                for k = 1, flakes do
-                    local cycle = (now * (0.28 + (k % 4) * 0.05) + k * 0.19) % 1
-                    local a = rot * (k % 2 == 0 and 1.2 or -0.95) + k * 0.65 + cycle * 2.5
-                    local fr = R * (0.45 + 0.58 * ((k * 37 % 100) / 100))
-                    local fz = 3 + cycle * (height + 16)
-                    auraTmpCol.a = math.floor(alpha * math.sin(cycle * math.pi))
-                    local fsz = 6 + (k % 4) * 2.2
-                    av0.x, av0.y, av0.z = bx + math.cos(a) * fr, by + math.sin(a) * fr, bz + fz
-                    render.DrawSprite(av0, fsz, fsz, auraTmpCol)
                 end
             end
         end
@@ -1852,8 +1806,10 @@ do
             ghost:SetNoDraw(true)
         end
 
+        local realYaw = NW.realAng.y
+        local realPitch = math.Clamp(NW.realAng.p or 0, -89, 89)
         ghost:SetPos(ply:GetPos())
-        ghost:SetAngles(Angle(0, NW.realAng.y, 0))
+        ghost:SetAngles(Angle(0, realYaw, 0))
         if ghost.SetSkin and ply.GetSkin then ghost:SetSkin(ply:GetSkin() or 0) end
         if ghost.SetModelScale and ply.GetModelScale then ghost:SetModelScale(ply:GetModelScale() or 1, 0) end
         if ply.GetBodyGroups and ply.GetBodygroup and ghost.SetBodygroup then
@@ -1867,19 +1823,58 @@ do
         end
         ghost:SetSequence(ply:GetSequence())
         ghost:SetCycle(ply:GetCycle())
+
+        local vel = ply.GetVelocity and ply:GetVelocity() or nil
+        local realMoveYaw, realMoveX, realMoveY = 0, 0, 0
+        if vel then
+            local spd = vel:Length2D()
+            if spd > 5 then
+                local velYaw = math.deg(math.atan2(vel.y, vel.x))
+                realMoveYaw = math.NormalizeAngle(velYaw - realYaw)
+                local maxSpd = math.max((ply.GetMaxSpeed and ply:GetMaxSpeed()) or 200, 1)
+                local rad = math.rad(realMoveYaw)
+                local frac = math.Clamp(spd / maxSpd, 0, 1)
+                realMoveX = math.cos(rad) * frac
+                realMoveY = -math.sin(rad) * frac
+            end
+        end
+
         if ply.GetNumPoseParameters and ply.GetPoseParameterName and ply.GetPoseParameter and ghost.SetPoseParameter then
             for i = 0, (ply:GetNumPoseParameters() or 0) - 1 do
                 local pname = ply:GetPoseParameterName(i)
                 if pname and pname ~= "" then
-                    local pv = ply:GetPoseParameter(pname)
-                    if pv ~= nil and ply.GetPoseParameterRange then
-                        local mn, mx = ply:GetPoseParameterRange(i)
-                        if mn and mx then pv = mn + (mx - mn) * pv end
+                    local pv
+                    if pname == "aim_yaw" or pname == "head_yaw" or pname == "body_yaw" or pname == "spine_yaw" or pname == "eyes_leftright" then
+                        pv = 0
+                    elseif pname == "aim_pitch" or pname == "head_pitch" or pname == "eyes_updown" then
+                        pv = realPitch
+                    elseif pname == "move_yaw" then
+                        pv = realMoveYaw
+                    elseif pname == "move_x" then
+                        pv = realMoveX
+                    elseif pname == "move_y" then
+                        pv = realMoveY
+                    else
+                        pv = ply:GetPoseParameter(pname)
+                        if pv ~= nil and ply.GetPoseParameterRange then
+                            local mn, mx = ply:GetPoseParameterRange(i)
+                            if mn and mx then pv = mn + (mx - mn) * pv end
+                        end
                     end
-                    if pv ~= nil then ghost:SetPoseParameter(pname, pv) end
+                    if pv ~= nil then
+                        if ply.GetPoseParameterRange then
+                            local mn, mx = ply:GetPoseParameterRange(i)
+                            if mn and mx then
+                                local lo, hi = math.min(mn, mx), math.max(mn, mx)
+                                pv = math.Clamp(pv, lo, hi)
+                            end
+                        end
+                        ghost:SetPoseParameter(pname, pv)
+                    end
                 end
             end
         end
+        if ghost.InvalidateBoneCache then ghost:InvalidateBoneCache() end
         ghost:SetupBones()
 
         if render.SuppressEngineLighting then render.SuppressEngineLighting(true) end
@@ -2402,7 +2397,6 @@ do
     local trailBeamMat = Material("effects/laser1")
     local trailGlowMat = Material("sprites/light_glow02_add")
     local pts = {}
-    local trailSnowMat = Material("neverwin/snowflake.png", "smooth mips")
     local RING_SEGS = 20
     local rCos, rSin = {}, {}
     for i = 0, RING_SEGS do
@@ -2448,6 +2442,7 @@ do
         local width = math.Clamp(cvarFloat("cl_nw_trail_width", 12), 2, 50)
         local zOff  = math.Clamp(cvarFloat("cl_nw_trail_z", 6), 0, 64)
         local style = cvarInt("cl_nw_trail_style", 0)
+        if style < 0 or style > 4 then style = 0 end
         local up    = Vector(0, 0, 1)
 
         local frame = FrameNumber and FrameNumber() or 0
@@ -2631,49 +2626,6 @@ do
                     trailCol.a = math.floor(210 * frac)
                     render.DrawSprite(p.pos, width * 1.3 * frac, width * 1.3 * frac, trailCol)
                 end
-            end
-
-        elseif style == 5 then
-            local iceR, iceG, iceB = Lerp(0.55, r1, 175), Lerp(0.55, g1, 224), Lerp(0.55, b1, 255)
-            local iceR2, iceG2, iceB2 = Lerp(0.6, r2, 220), Lerp(0.6, g2, 242), Lerp(0.6, b2, 255)
-            if not trailBeamMat:IsError() then render.SetMaterial(trailBeamMat) else render.SetColorMaterial() end
-            render.StartBeam(n)
-            for i = 1, n do
-                local p = pts[i]
-                local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                trailCol.r, trailCol.g, trailCol.b = Lerp(frac, iceR2, iceR), Lerp(frac, iceG2, iceG), Lerp(frac, iceB2, iceB)
-                trailCol.a = math.floor(110 * (frac ^ 1.3))
-                render.AddBeam(p.pos, width * 1.8 * frac, i / n, trailCol)
-            end
-            render.EndBeam()
-
-            trailWht.r, trailWht.g, trailWht.b = 235, 248, 255
-            render.StartBeam(n)
-            for i = 1, n do
-                local p = pts[i]
-                local frac = 1 - math.Clamp((now - p.t) / life, 0, 1)
-                trailWht.a = math.floor(210 * (frac ^ 1.2))
-                render.AddBeam(p.pos, width * 0.45 * frac, i / n, trailWht)
-            end
-            render.EndBeam()
-
-            if not trailSnowMat:IsError() then
-                render.SetMaterial(trailSnowMat)
-                trailWht.r, trailWht.g, trailWht.b = 230, 245, 255
-                for i = 1, n, 2 do
-                    local p = pts[i]
-                    local age = math.Clamp((now - p.t) / life, 0, 1)
-                    local frac = 1 - age
-                    local dx = math.sin(now * 2.5 + i * 1.3) * (4 + age * 14)
-                    local dz = age * 16 + math.cos(now * 2.0 + i) * 3
-                    trailPos.x = p.pos.x + p.right.x * dx
-                    trailPos.y = p.pos.y + p.right.y * dx
-                    trailPos.z = p.pos.z + p.right.z * dx + dz
-                    local sz = math.max(5, width * 0.72) * (0.45 + 0.55 * frac)
-                    trailWht.a = math.floor(235 * (frac ^ 1.1))
-                    render.DrawSprite(trailPos, sz, sz, trailWht)
-                end
-                trailWht.r, trailWht.g, trailWht.b = 255, 255, 255
             end
         end
     end)

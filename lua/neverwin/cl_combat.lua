@@ -14,8 +14,10 @@ local cvAirAccel = nil
 local pitchScale = nil
 local AA_SPAWN_GRACE = 0.35
 local spawnMenuOpen = false
-local contextMenuOpen = false
 local aaSpawnSuspendUntil = 0
+
+hook.Remove("OnContextMenuOpen", "nw_aa_contextmenu_open")
+hook.Remove("OnContextMenuClose", "nw_aa_contextmenu_close")
 
 hook.Add("OnSpawnMenuOpen", "nw_aa_spawnmenu_open", function()
     spawnMenuOpen = true
@@ -27,18 +29,8 @@ hook.Add("OnSpawnMenuClose", "nw_aa_spawnmenu_close", function()
     local now = CurTime and CurTime() or 0
     aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
 end)
-hook.Add("OnContextMenuOpen", "nw_aa_contextmenu_open", function()
-    contextMenuOpen = true
-    local now = CurTime and CurTime() or 0
-    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
-end)
-hook.Add("OnContextMenuClose", "nw_aa_contextmenu_close", function()
-    contextMenuOpen = false
-    local now = CurTime and CurTime() or 0
-    aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
-end)
 
-local function isSpawnMenuActive(ply)
+local function isSpawnMenuActive()
     local now = CurTime and CurTime() or 0
     if aaSpawnSuspendUntil > now + 2 then
         aaSpawnSuspendUntil = 0
@@ -51,24 +43,7 @@ local function isSpawnMenuActive(ply)
         if not qOpen then spawnMenuOpen = false end
     end
 
-    local cOpen = contextMenuOpen
-    local cm = _G.g_ContextMenu
-    if IsValid(cm) and cm.IsVisible then
-        cOpen = cm:IsVisible() and true or false
-        if not cOpen then contextMenuOpen = false end
-    end
-
-    local gameUi = gui and gui.IsGameUIVisible and gui.IsGameUIVisible() or false
-    local cursorOther = false
-    if not qOpen and not cOpen and vgui and vgui.CursorVisible and vgui.CursorVisible() then
-        local nwMenu = IsValid(NW.MainFrame) and (not NW.MainFrame.IsVisible or NW.MainFrame:IsVisible())
-        local typing = ply and ply.IsTyping and ply:IsTyping()
-        if not nwMenu and not typing then
-            cursorOther = true
-        end
-    end
-
-    if qOpen or cOpen or gameUi or cursorOther then
+    if qOpen then
         aaSpawnSuspendUntil = math.max(aaSpawnSuspendUntil, now + AA_SPAWN_GRACE)
         return true
     end
@@ -725,7 +700,8 @@ local function aimAngleTo(from, to)
 end
 
 local function silentAimAngle(ply, cmd, cfg, base)
-    if not (cfg.aimbot_toggle and cfg.aimbot_mode == 0) then return nil end
+    local useSilent = cfg.aimbot_mode == 0 or (cfg.aimbot_mode == 2 and NW.csMode and NW.csMode())
+    if not (cfg.aimbot_toggle and useSilent) then return nil end
     if not cmd:KeyDown(IN_ATTACK) then return nil end
     local tickSlack = (engine and engine.TickInterval and engine.TickInterval() * 2) or 0.03
     if not weaponReady(ply, cfg.rapidfire or dtAimHold, tickSlack) then return nil end
@@ -1156,7 +1132,7 @@ hook.Add("CreateMove", "weapon_misc_createmove", function(cmd)
 
         local adsAttack2 = activeWep and cmd:KeyDown(IN_ATTACK2) and ((isPlayerScoped and isPlayerScoped(ply, activeWep)) or (canWeaponScope and canWeaponScope(activeWep, true))) or false
         local acting = throwing or dtAimHold or cmd:KeyDown(IN_ATTACK) or cmd:KeyDown(IN_USE)
-            or (cmd:KeyDown(IN_ATTACK2) and not adsAttack2) or isSpawnMenuActive(ply)
+            or (cmd:KeyDown(IN_ATTACK2) and not adsAttack2) or isSpawnMenuActive()
 
         local fake_yaw = real.y
         if not acting then

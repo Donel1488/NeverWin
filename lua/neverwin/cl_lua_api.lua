@@ -350,7 +350,7 @@ local function buildApi(rec)
         end
     end
 
-    nw.version = function() return tostring(NW_VERSION or "2.7.1") end
+    nw.version = function() return tostring(NW_VERSION or "2.7.2") end
     nw.panic   = function() return NW.isPanic and NW.isPanic() or false end
     nw.master  = function() return cvarOn("cl_weapon_master_active") end
 

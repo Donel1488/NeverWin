@@ -47,12 +47,3 @@ end
 for _, suffix in ipairs({"killsay.txt", "friends.txt", "autoreply.txt"}) do
     moveIfFree(previous .. suffix, "nw_" .. suffix)
 end
-
-local clientKeys = allCvars
-if NW and NW.persistentCvars then
-    clientKeys = {}
-    for _, key in ipairs(allCvars) do
-        if NW.persistentCvars[key] then clientKeys[#clientKeys + 1] = key end
-    end
-end
-migratePreferences(clientKeys, "client", "nw_configs/migrated.dat")

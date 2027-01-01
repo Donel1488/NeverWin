@@ -1,12 +1,12 @@
-# NeverWin 2.7.1
+# NeverWin 2.7.2
 
-Дата релиза: **31 декабря 2026**  
+Дата релиза: **1 января 2027**  
 Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=3736322373  
 Лицензия: **GNU GPL-3.0** ([LICENSE](LICENSE))
 
-Открытый исходный код аддона **NeverWin 2.7.1 — Hotfix** (на базе **2.7 — Visuals, Effects & Optimization**) для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
+Открытый исходный код аддона **NeverWin 2.7.2 — Fixes & Automation** для Garry's Mod — точный снимок актуального релиза из Steam Workshop.
 
-> **English overview:** Open-source release of **NeverWin 2.7.1 (Hotfix)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Fixes the inline keybind keyboard icon disappearing on menu controls after binding a key (now always visible on all rows including Favorites, cleanly restores menu focus/input on popup close, ignores accidental LMB/RMB during key trapping) and adds **Auto-load last config on join** (`cl_nw_autoload_cfg`, enabled by default in `Config > My configs`), building on all 2.7 features (upgraded OOF arrows, ESP flags, 3D grenade timer, Entity/Prop ESP, Hands Overlay, smooth third-person, 11 3D kill effects, 13 HD cubemap skyboxes, Top Pill startup animation, Sandbox AA/Spinbot spawn fix).
+> **English overview:** Open-source release of **NeverWin 2.7.2 (Fixes & Automation)** for Garry's Mod, matching live Steam Workshop item `3736322373`. Adds a switchable **GameSense** unique interface style (rainbow bar, 6-layer beveled frame, vertical icon rail, sharp groupboxes, square checkboxes, flat sliders, sharp dropdowns & buttons, saved in configs & `NW2:` share codes) and a transparent **Glass menu** mode (`0–10` blur) for both **Neverwin** and **GameSense**; fixes Anti-Aim / Spinbot pausing on `TAB` scoreboard / `C`-menu (now pauses **only** on Sandbox Q-menu `g_SpawnMenu` + `0.35s` grace window); fixes AA Ghost model pose locking under AA/Spinbot; automates client/server mode & Magic Bullet Silent Aim fallback; removes all winter/New Year decorations (keeping the **Winter** theme) and removes client ConVar persistence between game restarts (`persistentCvars`).
 
 ---
 
@@ -16,13 +16,20 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 2. Перезапустите игру или локальный сервер.
 3. Откройте меню консольной командой `neverwin` или клавишей **`Insert`**.
 
-> **Чистый старт и автозагрузка конфига:** по умолчанию при входе на сервер включена настройка **`Config → Auto-load last config on join`** (`cl_nw_autoload_cfg`), которая автоматически загружает последний сохранённый или загруженный конфиг. Если её отключить, игровые настройки и бинды сбрасываются к значениям по умолчанию, а язык интерфейса, тема и размер меню, бинд открытия меню и настройка показа списка обновлений сохраняются между сессиями.
+> **Чистый старт и автозагрузка конфига:** сохранение клиентских ConVar между перезапусками игры (`persistentCvars`) удалено — при запуске все клиентские настройки сбрасываются к значениям по умолчанию. По умолчанию при входе на сервер включена настройка **`Config → Auto-load last config on join`** (`cl_nw_autoload_cfg`), которая автоматически загружает последний сохранённый или загруженный конфиг (`nw_configs/_last.txt`).
 
 ---
 
-## Основные возможности версии 2.7.1
+## Основные возможности версии 2.7.2
 
-- **Новое и исправленное в 2.7.1 (`Hotfix`):**
+- **Новое и исправленное в 2.7.2 (`Fixes & Automation`):**
+  - **Стиль интерфейса `GameSense`** (`Settings → Theme → Interface`, `cl_nw_ui_style`, сохраняется в конфигах и `NW2:`-кодах): фирменная 2px радужная полоса, 6-слойная рамка с микро-штриховкой, узкий вертикальный rail `76px`, острые группбоксы с вырезанным заголовком, квадратные чекбоксы `9×9px`, плоские ползунки без круглого бегунка с цифрой на кончике полосы, резкие выпадающие списки, кнопки, поиск, субтабы и `ESP Preview`.
+  - **Прозрачное `Glass` меню** (`cl_nw_ui_glass`, `cl_nw_ui_glass_blur` `0–10`, дефолт `1`): чистое полупрозрачное стекло с опциональным блюром и бликом — работает **одинаково** в обоих стилях (**Neverwin** и **GameSense**).
+  - **Пауза AA / Spinbot только на Q-меню**: убраны проверки `C`-меню и `vgui.CursorVisible()` — AA/Spinbot больше не выключается при открытии `TAB` (таблицы счёта) и ставится на паузу исключительно при открытии `Q`-меню (`g_SpawnMenu`) + `0.35 с` после закрытия.
+  - **Фикс модели призрака (AA Ghost)**: призрак больше не вращается и не сгибается вместе с Anti-Aim и Spinbot — параметры позы жёстко привязаны к реальным углам камеры и направлению движения.
+  - **Автоматизация client/server mode**: убран ручной переключатель `Client-side mode` — режим автоматически переключается по наличию серверного модуля (включая авто-откат `Magic bullet` в клиентский `Silent Aim`).
+  - **Очистка зимних функций и `persistentCvars`**: вырезаны все зимние/новогодние элементы (гирлянда, ёлочка, отсчёт, шапки Санты, снег в меню, праздничные звуки, дыхание, следы, иней на руках/оружии, стили `Blizzard`) при полном сохранении темы **Winter** (`#6`), а также удалено сохранение клиентских UI ConVar между перезапусками игры.
+- **Из версии 2.7.1 (`Hotfix`):**
   - **Фикс значка биндов**: иконка клавиатуры больше не пропадает на всех функциях меню после назначения клавиши — она всегда стабильно отображается на всех строках (включая `Favorites`), закрытие окна бинда возвращает фокус меню, а ЛКМ/ПКМ игнорируются при захвате клавиши.
   - **Автозагрузка последнего конфига при входе** (`Config → My configs`, `cl_nw_autoload_cfg`, включена по умолчанию): запоминает последний сохранённый или загруженный конфиг (`nw_configs/_last.txt`) и автоматически применяет его при входе на сервер без перезаписи настройки при загрузке/импорте других конфигов.
 - **Из версии 2.7 (`Visuals, Effects & Optimization`):**
@@ -52,7 +59,7 @@ Steam Workshop: https://steamcommunity.com/sharedfiles/filedetails/?id=373632237
 - **Rage & Shooting (Client-side):**
   - Клиентский **Silent Aim**, упреждение (`Aim prediction`), `Autofire`, `Triggerbot`, `Recoil control`, **Double Tap**, умный **Auto Scope**, **Hit Chance** (`32 / 64 / 128` лучей) + override, **Min damage** + override, **Rage-сканер** хитбоксов (`Centers / 3 / 5 points`, `Body aim` fallback / `Force body`), **Freestanding AA**, **Manual AA**, **Auto Stop**, **Auto Peek Tether & aura**, **Slow Walk**, **Fast ladder**.
 - **ESP, мир и HUD:**
-  - `2D / 3D ESP`, `Dormant last known ESP`, хитбоксы, скелет, **Shot chams & Hit capsule**, `Glow Rim / Overlay` чамсы, `Soul particles`, `Bullet tracers`, 3D-числа урона, **Sound ESP**, траектории гранат, личные `nw_hitsounds` (`WAV / MP3 / OGG`), спидометр **Floating graph**, `Side pills` и зимнее оформление `New Year`.
+  - `2D / 3D ESP`, `Dormant last known ESP`, хитбоксы, скелет, **Shot chams & Hit capsule**, `Glow Rim / Overlay` чамсы, `Soul particles`, `Bullet tracers`, 3D-числа урона, **Sound ESP**, траектории гранат, личные `nw_hitsounds` (`WAV / MP3 / OGG`), спидометр **Floating graph**, `Side pills` и тема **Winter**.
 
 ---
 

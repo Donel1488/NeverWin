@@ -1048,7 +1048,7 @@ end)
 concommand.Add("nw_status", function()
     local function line(k, v) print(string.format("[Neverwin] %-26s %s", k, tostring(v))) end
     line("version", NW_VERSION)
-    line("client-side mode", NW.csMode() and "ON" or "OFF")
+    line("engine mode (auto)", NW.csMode() and "client-side (no server module)" or "server-assisted")
     line("aimbot mode", ({ [0] = "Silent (client)", [1] = "Normal", [2] = "Magic bullet (server)" })[cvarInt("cl_weapon_aimbot_mode", 0)] or "?")
     line("server module active", GetGlobalBool("nw_sv_active", false) and "YES" or "NO (absent or nw_sv_enabled 0)")
     line("silent aim state", NW.silentPrev and "shot tick" or "idle")

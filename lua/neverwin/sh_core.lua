@@ -468,6 +468,7 @@ local function local_cfg()
     local btMs = math.Clamp(cvarInt("cl_nw_backtrack_ms", 200), 50, 200)
     local aimHb = math.Clamp(cvarInt("cl_weapon_aimbot_hitbox"), 0, 4)
 
+    local cs = NW.csMode()
     return {
         master_active   = cvarOn("cl_weapon_master_active"),
         aimbot_toggle   = cvarOn("cl_weapon_aimbot_toggle"),
@@ -482,21 +483,21 @@ local function local_cfg()
         infinite_ammo   = cvarOn("cl_weapon_infinite_ammo"),
         triggerbot      = cvarOn("cl_weapon_triggerbot"),
         bhop            = cvarOn("cl_bhop"),
-        bullet_tracers  = cvarOn("cl_nw_bullet_tracers") and (not cvarOn("cl_nw_clientside") or cvarInt("cl_nw_bt_mode") ~= 0),
+        bullet_tracers  = cvarOn("cl_nw_bullet_tracers") and (not cs or cvarInt("cl_nw_bt_mode") ~= 0),
         aimbot_priority = math.Clamp(cvarInt("cl_weapon_aimbot_priority"), 0, 3),
         aimbot_prefer   = math.Clamp(cvarInt("cl_weapon_aimbot_prefer"), 0, 2),
         aimbot_hitbox   = aimHb,
-        miss_log        = ((cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) or (cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_miss"))) and not cvarOn("cl_nw_clientside"),
+        miss_log        = ((cvarOn("cl_nw_hitlog") and cvarOn("cl_nw_hitlog_miss")) or (cvarOn("cl_nw_evlog") and cvarOn("cl_nw_evlog_miss"))) and not cs,
         nofall          = cvarOn("cl_nw_nofall"),
-        impacts         = cvarOn("cl_nw_impacts") and not cvarOn("cl_nw_clientside"),
-        autoknife       = cvarOn("cl_nw_autoknife") and not cvarOn("cl_nw_clientside"),
+        impacts         = cvarOn("cl_nw_impacts") and not cs,
+        autoknife       = cvarOn("cl_nw_autoknife") and not cs,
         knife_range     = math.Clamp(cvarInt("cl_nw_autoknife_range", 70), 30, 150),
-        kill_fx         = cvarOn("cl_nw_clientside") and 0 or math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 11),
+        kill_fx         = cs and 0 or math.Clamp(cvarInt("cl_nw_killfx", 0), 0, 11),
         double_tap      = cvarOn("cl_weapon_doubletap"),
         rage_bhop       = cvarOn("cl_nw_rage_bhop"),
         rage_boost      = math.Clamp(cvarInt("cl_nw_rage_boost", 8), 1, 50),
         rage_max        = math.Clamp(cvarInt("cl_nw_rage_max", 5000), 700, 20000),
-        cs_mode         = cvarOn("cl_nw_clientside"),
+        cs_mode         = cs,
         backtrack       = btEnabled,
         backtrack_ms    = btMs,
         force_body      = cvarOn("cl_nw_force_body"),
@@ -1049,7 +1050,16 @@ NW.svOff = function()
     local c = getCvar("nw_sv_enabled")
     return c ~= nil and not c:GetBool()
 end
-NW.csMode = function() return cvarOn("cl_nw_clientside") end
+local function serverModuleActive()
+    if SERVER then
+        return not (NW.svOff and NW.svOff())
+    end
+    return GetGlobalBool ~= nil and GetGlobalBool("nw_sv_active", false) == true
+end
+NW.serverModuleActive = serverModuleActive
+NW.csMode = function()
+    return not serverModuleActive()
+end
 NW.cvarOn = cvarOn
 NW.cvarInt = cvarInt
 NW.cvarFloat = cvarFloat

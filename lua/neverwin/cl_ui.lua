@@ -20,6 +20,9 @@ NW.skin = {
     fx     = "minimal",
     tag    = "Neverwin  |  graphite",
     sub    = "GRAPHITE",
+    skeet  = false,
+    glass  = false,
+    glassBlur = 1,
 }
 
 surface.CreateFont("nw_ui_title", { font = "Roboto", size = 24, weight = 800, antialias = true, extended = true })
@@ -27,6 +30,217 @@ surface.CreateFont("nw_ui_tab",   { font = "Roboto", size = 16, weight = 700, an
 surface.CreateFont("nw_ui_text",  { font = "Roboto", size = 15, weight = 500, antialias = true, extended = true })
 surface.CreateFont("nw_ui_small", { font = "Roboto", size = 13, weight = 600, antialias = true, extended = true })
 surface.CreateFont("nw_ui_cat",   { font = "Roboto", size = 11, weight = 800, antialias = true, extended = true })
+
+surface.CreateFont("nw_skeet_title", { font = "Verdana", size = 12, weight = 700, antialias = false, outline = true, extended = true })
+surface.CreateFont("nw_skeet_text",  { font = "Tahoma",  size = 12, weight = 500, antialias = true, extended = true })
+surface.CreateFont("nw_skeet_small", { font = "Tahoma",  size = 11, weight = 700, antialias = false, outline = true, extended = true })
+surface.CreateFont("nw_skeet_tab",   { font = "Verdana", size = 11, weight = 700, antialias = true, extended = true })
+
+local glassBlurMat = Material("pp/blurscreen")
+local skOuterCol   = Color(12, 12, 12, 255)
+local skBorderCol  = Color(46, 46, 46, 255)
+local skFrameA     = Color(60, 60, 60, 255)
+local skFrameB     = Color(40, 40, 40, 255)
+local skStripeCol  = Color(28, 28, 28, 130)
+local skDarkTop    = Color(43, 43, 43, 255)
+local skDarkBot    = Color(32, 32, 32, 255)
+local skDarkHovTop = Color(54, 54, 54, 255)
+local skDarkHovBot = Color(40, 40, 40, 255)
+local skTrackTop   = Color(38, 38, 38, 255)
+local skTrackBot   = Color(52, 52, 52, 255)
+local skAccTop     = Color(149, 184, 6, 255)
+local skAccBot     = Color(102, 128, 4, 255)
+local skMenuBg     = Color(28, 28, 28, 245)
+
+local SKEET_BAR_STEPS = 32
+local skeetBarTop, skeetBarBot = {}, {}
+do
+    local function lerp3(t, a, b, c)
+        if t < 0.5 then
+            local k = t * 2
+            return a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k
+        end
+        local k = (t - 0.5) * 2
+        return b[1] + (c[1] - b[1]) * k, b[2] + (c[2] - b[2]) * k, b[3] + (c[3] - b[3]) * k
+    end
+    local c1, c2, c3 = { 55, 177, 218 }, { 201, 72, 206 }, { 204, 227, 53 }
+    for i = 0, SKEET_BAR_STEPS - 1 do
+        local r, g, b = lerp3(i / (SKEET_BAR_STEPS - 1), c1, c2, c3)
+        skeetBarTop[i] = Color(math.floor(r), math.floor(g), math.floor(b), 255)
+        skeetBarBot[i] = Color(math.floor(r * 0.55), math.floor(g * 0.55), math.floor(b * 0.55), 255)
+    end
+end
+
+local function syncGlassSkeetAlphas()
+    if NW.skin.glass then
+        skOuterCol.a = 120
+        skBorderCol.a = 115
+        skFrameA.a = 95
+        skFrameB.a = 65
+        skDarkTop.a = 68
+        skDarkBot.a = 52
+        skDarkHovTop.a = 105
+        skDarkHovBot.a = 85
+        skTrackTop.a = 72
+        skTrackBot.a = 85
+        skMenuBg.a = 92
+    else
+        skOuterCol.a = 255
+        skBorderCol.a = 255
+        skFrameA.a = 255
+        skFrameB.a = 255
+        skDarkTop.a = 255
+        skDarkBot.a = 255
+        skDarkHovTop.a = 255
+        skDarkHovBot.a = 255
+        skTrackTop.a = 255
+        skTrackBot.a = 255
+        skMenuBg.a = 245
+    end
+end
+
+local function drawGlassBackdrop(panel, w, h, rad)
+    local blurVal = NW.skin.glassBlur or 0
+    if blurVal <= 0 then return end
+    if not (panel and panel.LocalToScreen and surface and surface.SetMaterial and surface.DrawTexturedRect
+        and render and render.UpdateScreenEffectTexture and glassBlurMat
+        and (not glassBlurMat.IsError or not glassBlurMat:IsError())) then
+        return
+    end
+    local sx, sy = panel:LocalToScreen(0, 0)
+    if type(sx) ~= "number" or type(sy) ~= "number" then return end
+    local sw, sh = ScrW and ScrW() or 1920, ScrH and ScrH() or 1080
+    local passes = math.Clamp(math.ceil(blurVal * 0.45), 1, 5)
+
+    surface.SetMaterial(glassBlurMat)
+    surface.SetDrawColor(255, 255, 255, 255)
+    for i = 1, passes do
+        if glassBlurMat.SetFloat then
+            glassBlurMat:SetFloat("$blur", (i / passes) * blurVal * 0.55)
+        end
+        if glassBlurMat.Recompute then glassBlurMat:Recompute() end
+        render.UpdateScreenEffectTexture()
+        surface.DrawTexturedRect(-sx, -sy, sw, sh)
+    end
+end
+
+local function drawGlassHighlight(x, y, w, h, rad)
+    if not (surface and surface.SetDrawColor and surface.DrawRect) then return end
+    local r = rad or 0
+    if r > 0 then
+        surface.SetDrawColor(255, 255, 255, 58)
+        surface.DrawRect(x + r, y, math.max(0, w - r * 2), 1)
+        surface.SetDrawColor(255, 255, 255, 16)
+        surface.DrawRect(x + r, y + 1, math.max(0, w - r * 2), math.min(8, h))
+        if surface.DrawOutlinedRect then
+            surface.SetDrawColor(255, 255, 255, 34)
+            surface.DrawOutlinedRect(x + 1, y + 1, math.max(0, w - 2), math.max(0, h - 2))
+        end
+    else
+        surface.SetDrawColor(255, 255, 255, 58)
+        surface.DrawRect(x, y, w, 1)
+        surface.SetDrawColor(255, 255, 255, 16)
+        surface.DrawRect(x, y + 1, w, math.min(8, h))
+        if surface.DrawOutlinedRect then
+            surface.SetDrawColor(255, 255, 255, 34)
+            surface.DrawOutlinedRect(x, y, w, h)
+        end
+    end
+end
+
+local function drawSkeetRainbowBar(x, y, w, h)
+    if not (surface and surface.SetDrawColor and surface.DrawRect) then return end
+    local segW = w / SKEET_BAR_STEPS
+    local topH = math.max(1, math.floor((h or 2) * 0.5))
+    local botH = math.max(1, (h or 2) - topH)
+    for i = 0, SKEET_BAR_STEPS - 1 do
+        local sx = math.floor(x + i * segW)
+        local ex = math.floor(x + (i + 1) * segW)
+        local sw = math.max(1, ex - sx)
+        surface.SetDrawColor(skeetBarTop[i])
+        surface.DrawRect(sx, y, sw, topH)
+        surface.SetDrawColor(skeetBarBot[i])
+        surface.DrawRect(sx, y + topH, sw, botH)
+    end
+end
+
+local function drawSkeetBevelRect(x, y, w, h, topCol, botCol, borderCol)
+    if not (surface and surface.SetDrawColor and surface.DrawRect) then return end
+    syncGlassSkeetAlphas()
+    local bc = borderCol or skBorderCol
+    if NW.skin.glass and surface.DrawOutlinedRect then
+        surface.SetDrawColor(skOuterCol)
+        surface.DrawOutlinedRect(x, y, w, h)
+        surface.SetDrawColor(bc)
+        surface.DrawOutlinedRect(x + 1, y + 1, math.max(0, w - 2), math.max(0, h - 2))
+    else
+        surface.SetDrawColor(skOuterCol)
+        surface.DrawRect(x, y, w, h)
+        surface.SetDrawColor(bc)
+        surface.DrawRect(x + 1, y + 1, math.max(0, w - 2), math.max(0, h - 2))
+    end
+    local ix, iy, iw, ih = x + 2, y + 2, math.max(0, w - 4), math.max(0, h - 4)
+    local half = math.floor(ih * 0.5)
+    surface.SetDrawColor(topCol or skDarkTop)
+    surface.DrawRect(ix, iy, iw, math.max(1, half))
+    surface.SetDrawColor(botCol or skDarkBot)
+    surface.DrawRect(ix, iy + half, iw, math.max(0, ih - half))
+end
+
+local function drawSkeetFrame(panel, w, h)
+    syncGlassSkeetAlphas()
+    if NW.skin.glass then
+        drawGlassBackdrop(panel, w, h, 0)
+        if surface.DrawOutlinedRect then
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawOutlinedRect(0, 0, w, h)
+            surface.SetDrawColor(skFrameA)
+            surface.DrawOutlinedRect(1, 1, w - 2, h - 2)
+            surface.SetDrawColor(skFrameB)
+            surface.DrawOutlinedRect(2, 2, w - 4, h - 4)
+            surface.DrawOutlinedRect(3, 3, w - 6, h - 6)
+            surface.DrawOutlinedRect(4, 4, w - 8, h - 8)
+            surface.SetDrawColor(skFrameA)
+            surface.DrawOutlinedRect(5, 5, w - 10, h - 10)
+        end
+        surface.SetDrawColor(NW.skin.bg)
+        surface.DrawRect(6, 8, w - 12, h - 14)
+        drawSkeetRainbowBar(6, 6, w - 12, 2)
+        drawGlassHighlight(6, 8, w - 12, h - 14, 0)
+        return
+    end
+    surface.SetDrawColor(skOuterCol)
+    surface.DrawRect(0, 0, w, h)
+    surface.SetDrawColor(skFrameA)
+    surface.DrawRect(1, 1, w - 2, h - 2)
+    surface.SetDrawColor(skFrameB)
+    surface.DrawRect(2, 2, w - 4, h - 4)
+    surface.SetDrawColor(skFrameA)
+    surface.DrawRect(5, 5, w - 10, h - 10)
+    surface.SetDrawColor(skOuterCol)
+    surface.DrawRect(6, 6, w - 12, h - 12)
+    surface.SetDrawColor(NW.skin.bg)
+    surface.DrawRect(6, 8, w - 12, h - 14)
+
+    surface.SetDrawColor(skStripeCol)
+    for sy = 10, h - 8, 6 do
+        surface.DrawRect(6, sy, w - 12, 1)
+    end
+
+    drawSkeetRainbowBar(6, 6, w - 12, 2)
+end
+
+local function syncSkeetAccentColors()
+    local ac = NW.skin.accent
+    skAccTop.r, skAccTop.g, skAccTop.b, skAccTop.a = ac.r, ac.g, ac.b, 255
+    skAccBot.r, skAccBot.g, skAccBot.b, skAccBot.a = math.floor(ac.r * 0.68), math.floor(ac.g * 0.68), math.floor(ac.b * 0.68), 255
+end
+
+NW.drawGlassBackdrop = drawGlassBackdrop
+NW.drawGlassHighlight = drawGlassHighlight
+NW.drawSkeetRainbowBar = drawSkeetRainbowBar
+NW.drawSkeetBevelRect = drawSkeetBevelRect
+NW.drawSkeetFrame = drawSkeetFrame
 
 local gearMat = Material("nw_icons/gear.png", "smooth")
 NW.openGears = NW.openGears or { ["cl_weapon_aimbot_toggle"] = true }
@@ -38,7 +252,6 @@ local MULTI_TOGGLE_CARDS = {
     ["Automatic fire"] = true,
     ["Client scanner"] = true,
     ["Anti-aim"] = true,
-    ["New Year"] = true,
     ["Jumping"] = true,
     ["Session & performance"] = true,
     ["BunnyHop & strafing"] = true,
@@ -76,10 +289,12 @@ local uiSwitchKnob   = Color(255, 255, 255, 255)
 local uiTxtDimmed    = Color(255, 255, 255, 255)
 local uiTabBg        = Color(255, 255, 255, 30)
 
-local function drawLabel(label, width, cy, color, xOff)
+local function drawLabel(label, width, cy, color, xOff, fontOverride)
     local x = xOff or 12
+    local useFont = fontOverride or (NW.skin.skeet and "nw_skeet_text" or "nw_ui_text")
+    local smallFont = NW.skin.skeet and "nw_skeet_text" or "nw_ui_small"
     local lang = NW.language and NW.language() or "en"
-    local wKey = math.floor(width)
+    local wKey = math.floor(width) .. ":" .. useFont
     local lCache = labelWrapCache[lang]
     if not lCache then lCache = {}; labelWrapCache[lang] = lCache end
     local perLbl = lCache[label]
@@ -87,15 +302,15 @@ local function drawLabel(label, width, cy, color, xOff)
     local entry = perLbl[wKey]
     if not entry then
         local text = NW.L(label)
-        surface.SetFont("nw_ui_text")
-        if (surface.GetTextSize(text) or 0) <= wKey then
+        surface.SetFont(useFont)
+        if (surface.GetTextSize(text) or 0) <= math.floor(width) then
             entry = { single = text }
         else
-            surface.SetFont("nw_ui_small")
+            surface.SetFont(smallFont)
             local lines, line = {}, ""
             for word in string.gmatch(text, "%S+") do
                 local nextLine = line == "" and word or (line .. " " .. word)
-                if line ~= "" and (surface.GetTextSize(nextLine) or 0) > wKey then
+                if line ~= "" and (surface.GetTextSize(nextLine) or 0) > math.floor(width) then
                     lines[#lines + 1], line = line, word
                 else
                     line = nextLine
@@ -111,12 +326,12 @@ local function drawLabel(label, width, cy, color, xOff)
     end
     local col = color or NW.skin.text
     if entry.single then
-        _G.draw.SimpleText(entry.single, "nw_ui_text", x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText(entry.single, useFont, x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     elseif entry.l2 then
-        _G.draw.SimpleText(entry.l1, "nw_ui_small", x, cy - 7, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
-        _G.draw.SimpleText(entry.l2, "nw_ui_small", x, cy + 7, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText(entry.l1, smallFont, x, cy - 6, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText(entry.l2, smallFont, x, cy + 6, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     else
-        _G.draw.SimpleText(entry.l1, "nw_ui_small", x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+        _G.draw.SimpleText(entry.l1, smallFont, x, cy, col, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
 end
 
@@ -162,7 +377,6 @@ function NW.toggleFavorite(cvar)
         end
     end
     saveFavorites()
-    if NW.playHolidaySound then NW.playHolidaySound(added and "on" or "off") end
     if NW.refreshFavoritesPage then NW.refreshFavoritesPage() end
     return added
 end
@@ -196,9 +410,13 @@ end
 local CARD_HEAD = 34
 local startCardSet
 
+local function cardHeadHeight()
+    return NW.skin.skeet and 22 or CARD_HEAD
+end
+
 local function cardHeight(card)
-    if not IsValid(card) then return CARD_HEAD + 10 end
-    local total = CARD_HEAD + 10
+    if not IsValid(card) then return cardHeadHeight() + 10 end
+    local total = cardHeadHeight() + 10
     for _, c in ipairs(card:GetChildren()) do
         if IsValid(c) and c:IsVisible() then
             local _, mt, _, mb = c:GetDockMargin()
@@ -237,8 +455,8 @@ local function startCard(sp, title)
     local card = vgui.Create("DPanel", target)
     card:Dock(TOP)
     card:DockMargin(0, 0, 0, 10)
-    card:DockPadding(8, CARD_HEAD, 4, 8)
-    card:SetTall(CARD_HEAD + 10)
+    card:DockPadding(8, cardHeadHeight(), 6, 8)
+    card:SetTall(cardHeadHeight() + 10)
     card.title = title
     card.controlCount = 0
     card.isMultiToggle = MULTI_TOGGLE_CARDS[title] == true
@@ -247,11 +465,44 @@ local function startCard(sp, title)
     card.parentCols = cs.cols
 
     card.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            syncGlassSkeetAlphas()
+            if NW.skin.glass and surface.DrawOutlinedRect then
+                surface.SetDrawColor(skOuterCol)
+                surface.DrawOutlinedRect(0, 7, w, h - 7)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawOutlinedRect(1, 8, w - 2, h - 9)
+                surface.SetDrawColor(NW.skin.panel)
+                surface.DrawRect(2, 9, w - 4, h - 11)
+                local titleTxt = NW.L(self.title)
+                _G.draw.SimpleText(titleTxt, "nw_skeet_title", 15, 7, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                drawGlassHighlight(2, 9, w - 4, h - 11, 0)
+                return
+            end
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(0, 7, w, h - 7)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(1, 8, w - 2, h - 9)
+            surface.SetDrawColor(NW.skin.panel)
+            surface.DrawRect(2, 9, w - 4, h - 11)
+            local titleTxt = NW.L(self.title)
+            surface.SetFont("nw_skeet_title")
+            local tw = (surface.GetTextSize(titleTxt) or (#titleTxt * 7)) + 10
+            surface.SetDrawColor(NW.skin.bg)
+            surface.DrawRect(11, 6, tw, 4)
+            _G.draw.SimpleText(titleTxt, "nw_skeet_title", 15, 7, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            return
+        end
         local ac  = NW.skin.accent
         local rad = math.max(NW.skin.r + 2, 6)
 
-        draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
-        draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
+        if NW.skin.glass then
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
+            drawGlassHighlight(1, 1, w - 2, h - 2, rad)
+        else
+            draw.RoundedBox(rad, 0, 0, w, h, NW.skin.line)
+            draw.RoundedBox(rad, 1, 1, w - 2, h - 2, NW.skin.panel)
+        end
         draw.RoundedBox(2, 11, 10, 3, 14, ac)
         draw.SimpleText(self.title, "nw_ui_tab", 20, 9, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         surface.SetDrawColor(NW.skin.line)
@@ -259,6 +510,11 @@ local function startCard(sp, title)
     end
 
     function card:PerformLayout()
+        local wantHead = cardHeadHeight()
+        if self._appliedHead ~= wantHead then
+            self._appliedHead = wantHead
+            self:DockPadding(8, wantHead, NW.skin.skeet and 6 or 4, 8)
+        end
         local h = cardHeight(self)
         if math.abs(self:GetTall() - h) > 0.5 then self:SetTall(h) end
     end
@@ -335,14 +591,49 @@ local function slimScroll(scroll)
     vbar.Paint = function() end
     vbar.btnUp.Paint = function() end
     vbar.btnDown.Paint = function() end
-    vbar.btnGrip.Paint = function(self, w, h) draw.RoundedBox(3, 0, 0, w, h, NW.skin.line) end
+    vbar.btnGrip.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(1, 0, math.max(1, w - 2), h)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(2, 1, math.max(1, w - 4), math.max(0, h - 2))
+            return
+        end
+        draw.RoundedBox(3, 0, 0, w, h, NW.skin.line)
+    end
 end
 
 local function styleDropdownMenu(menu, rowHeight, maxVisible)
     if not menu then return end
     local rh = rowHeight or 28
     local limit = maxVisible or 10
-    menu.Paint = function(_, mw, mh)
+    menu.Paint = function(self, mw, mh)
+        if NW.skin.glass then drawGlassBackdrop(self, mw, mh, NW.skin.skeet and 0 or NW.skin.r) end
+        if NW.skin.skeet then
+            syncGlassSkeetAlphas()
+            if NW.skin.glass and surface.DrawOutlinedRect then
+                surface.SetDrawColor(skOuterCol)
+                surface.DrawOutlinedRect(0, 0, mw, mh)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawOutlinedRect(1, 1, mw - 2, mh - 2)
+                surface.SetDrawColor(skMenuBg)
+                surface.DrawRect(2, 2, mw - 4, mh - 4)
+                drawGlassHighlight(2, 2, mw - 4, mh - 4, 0)
+                return true
+            end
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(0, 0, mw, mh)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(1, 1, mw - 2, mh - 2)
+            surface.SetDrawColor(skMenuBg)
+            surface.DrawRect(2, 2, mw - 4, mh - 4)
+            return true
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, 1, 1, mw - 2, mh - 2, NW.skin.panel)
+            drawGlassHighlight(1, 1, mw - 2, mh - 2, NW.skin.r)
+            return true
+        end
         draw.RoundedBox(NW.skin.r, 0, 0, mw, mh, NW.skin.line)
         draw.RoundedBox(NW.skin.r, 1, 1, mw - 2, mh - 2, NW.skin.panel)
         return true
@@ -378,6 +669,31 @@ local function makeCard(scroll)
     scroll:GetCanvas():DockPadding(12, 6, 4, 10)
     scroll.Paint = function(self, w, h)
         if not NW.skin.nl then return end
+        if NW.skin.skeet then
+            syncGlassSkeetAlphas()
+            if NW.skin.glass and surface.DrawOutlinedRect then
+                surface.SetDrawColor(skOuterCol)
+                surface.DrawOutlinedRect(0, 0, w, h)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawOutlinedRect(1, 1, w - 2, h - 2)
+                surface.SetDrawColor(NW.skin.panel)
+                surface.DrawRect(2, 2, w - 4, h - 4)
+                drawGlassHighlight(2, 2, w - 4, h - 4, 0)
+                return
+            end
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(0, 0, w, h)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(1, 1, w - 2, h - 2)
+            surface.SetDrawColor(NW.skin.panel)
+            surface.DrawRect(2, 2, w - 4, h - 4)
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r + 2, 1, 1, w - 2, h - 2, NW.skin.panel)
+            drawGlassHighlight(1, 1, w - 2, h - 2, NW.skin.r + 2)
+            return
+        end
         draw.RoundedBox(NW.skin.r + 2, 0, 0, w, h, NW.skin.line)
         draw.RoundedBox(NW.skin.r + 2, 1, 1, w - 2, h - 2, NW.skin.panel)
     end
@@ -390,6 +706,12 @@ local function addHeader(parent, text)
     p:DockMargin(0, 14, 8, 4)
     p:SetTall(24)
     p.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            draw.SimpleText(text, "nw_skeet_title", 4, 4, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(0, h - 2, w, 1)
+            return
+        end
         draw.RoundedBox(1, 0, 3, 3, 15, NW.skin.accent)
         draw.SimpleText(text, "nw_ui_tab", 11, 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP)
         surface.SetDrawColor(NW.skin.line)
@@ -444,14 +766,26 @@ local function addKeyBinder(parent, label, cvar, modeCvar)
 
     function row:Paint(w, h)
         h = 34
-        if self:IsHovered() then draw.RoundedBox(NW.skin.r, 0, 0, w, h, ColorAlpha(NW.skin.rowHov, 170)) end
+        local sk = NW.skin.skeet
+        if self:IsHovered() and not sk then draw.RoundedBox(NW.skin.r, 0, 0, w, h, ColorAlpha(NW.skin.rowHov, 170)) end
         local ktxt = self.trap and "press a key..." or ("[ " .. key_name() .. " ]")
-        surface.SetFont("nw_ui_small")
+        local fnt = sk and "nw_skeet_small" or "nw_ui_small"
+        surface.SetFont(fnt)
         local kw = surface.GetTextSize(ktxt) + 20
-        drawLabel(label, w - kw - 38, h / 2)
-        draw.RoundedBox(NW.skin.r, w - 12 - kw, (h - 24) / 2, kw, 24, NW.skin.line)
-        draw.RoundedBox(NW.skin.r, w - 11 - kw, (h - 24) / 2 + 1, kw - 2, 22, NW.skin.row)
-        draw.SimpleText(ktxt, "nw_ui_small", w - 12 - kw / 2, h / 2, self.trap and NW.skin.text or NW.skin.accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+        drawLabel(label, w - kw - 38, h / 2, nil, sk and 20 or 12)
+        if sk then
+            drawSkeetBevelRect(w - 12 - kw, (h - 22) / 2, kw, 22, self:IsHovered() and skDarkHovTop or skDarkTop, self:IsHovered() and skDarkHovBot or skDarkBot, self.trap and NW.skin.accent or skBorderCol)
+        elseif NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, w - 12 - kw, (h - 24) / 2, kw, 24, NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if self.trap then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(w - 12 - kw, (h - 24) / 2, kw, 24)
+            end
+        else
+            draw.RoundedBox(NW.skin.r, w - 12 - kw, (h - 24) / 2, kw, 24, NW.skin.line)
+            draw.RoundedBox(NW.skin.r, w - 11 - kw, (h - 24) / 2 + 1, kw - 2, 22, NW.skin.row)
+        end
+        draw.SimpleText(ktxt, fnt, w - 12 - kw / 2, h / 2, self.trap and NW.skin.text or NW.skin.accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
 
     function row:DoClick()
@@ -664,8 +998,36 @@ function NW.openBindPopup(anchor, spec)
 
     win.Paint = function(self, w, h)
         local ac = NW.skin.accent
-        draw.RoundedBox(NW.skin.r + 3, 0, 0, w, h, ac)
-        draw.RoundedBox(NW.skin.r + 3, 1, 1, w - 2, h - 2, NW.skin.bg)
+        if NW.skin.glass then drawGlassBackdrop(self, w, h, NW.skin.skeet and 0 or (NW.skin.r + 3)) end
+        if NW.skin.skeet then
+            syncGlassSkeetAlphas()
+            if NW.skin.glass and surface.DrawOutlinedRect then
+                surface.SetDrawColor(skOuterCol)
+                surface.DrawOutlinedRect(0, 0, w, h)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawOutlinedRect(1, 1, w - 2, h - 2)
+            else
+                surface.SetDrawColor(skOuterCol)
+                surface.DrawRect(0, 0, w, h)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawRect(1, 1, w - 2, h - 2)
+            end
+            surface.SetDrawColor(NW.skin.bg)
+            surface.DrawRect(2, 4, w - 4, h - 6)
+            drawSkeetRainbowBar(2, 2, w - 4, 2)
+            surface.SetDrawColor(skBorderCol)
+            surface.DrawRect(8, 32, w - 16, 1)
+            _G.draw.SimpleText(NW.L(spec.label or cvar), "nw_skeet_title", 12, 17, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            if NW.skin.glass then drawGlassHighlight(2, 4, w - 4, h - 6, 0) end
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r + 3, 1, 1, w - 2, h - 2, NW.skin.bg)
+            drawGlassHighlight(1, 1, w - 2, h - 2, NW.skin.r + 3)
+        else
+            draw.RoundedBox(NW.skin.r + 3, 0, 0, w, h, ac)
+            draw.RoundedBox(NW.skin.r + 3, 1, 1, w - 2, h - 2, NW.skin.bg)
+        end
         surface.SetDrawColor(NW.skin.line)
         surface.DrawRect(8, 32, w - 16, 1)
         _G.draw.SimpleText(NW.L(spec.label or cvar), "nw_ui_small", 12, 16, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
@@ -677,6 +1039,11 @@ function NW.openBindPopup(anchor, spec)
     addBtn:SetPos(pw - 106, 6)
     addBtn.Paint = function(self, w, h)
         local ac = NW.skin.accent
+        if NW.skin.skeet then
+            drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and skDarkHovTop or skDarkTop, self:IsHovered() and skDarkHovBot or skDarkBot, self:IsHovered() and ac or skBorderCol)
+            _G.draw.SimpleText("+ " .. NW.L("Add bind"), "nw_skeet_small", w / 2, h / 2, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         draw.RoundedBox(4, 0, 0, w, h, self:IsHovered() and ac or NW.skin.line)
         draw.RoundedBox(3, 1, 1, w - 2, h - 2, self:IsHovered() and NW.skin.rowHov or NW.skin.row)
         _G.draw.SimpleText("+ " .. NW.L("Add bind"), "nw_ui_cat", w / 2, h / 2, ac, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -687,6 +1054,11 @@ function NW.openBindPopup(anchor, spec)
     closeBtn:SetSize(20, 20)
     closeBtn:SetPos(pw - 24, 6)
     closeBtn.Paint = function(self, w, h)
+        if NW.skin.skeet then
+            drawSkeetBevelRect(0, 0, w, h, self:IsHovered() and NW.skin.off or skDarkTop, self:IsHovered() and NW.skin.off or skDarkBot, skBorderCol)
+            _G.draw.SimpleText("×", "nw_skeet_small", w / 2, h / 2 - 1, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         draw.RoundedBox(4, 0, 0, w, h, self:IsHovered() and NW.skin.off or NW.skin.row)
         _G.draw.SimpleText("×", "nw_ui_small", w / 2, h / 2 - 1, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
@@ -1010,7 +1382,7 @@ local function addToggle(parent, label, cvar, exclusive)
 
     function row:UpdateInlineLayout(w, h)
         if w <= 10 then return end
-        local rx = w - 12 - 34 - 6
+        local rx = NW.skin.skeet and (w - 10) or (w - 12 - 34 - 6)
         if IsValid(self.gearBtn) then
             self.gearBtn:SetPos(rx - 22, math.floor((h - 22) * 0.5))
             rx = rx - 26
@@ -1045,14 +1417,45 @@ local function addToggle(parent, label, cvar, exclusive)
     end
 
     function row:Paint(w, h)
-        if self._bindLayW ~= w then
+        local sk = NW.skin.skeet == true
+        if self._bindLayW ~= w or self._bindLaySkeet ~= sk then
             self._bindLayW = w
+            self._bindLaySkeet = sk
             self:UpdateInlineLayout(w, h)
         end
         local on = cvarOn(cvar)
         local ft = FrameTime()
         self.anim  = Lerp(math.min(ft * 14, 1), self.anim, on and 1 or 0)
         self.hover = Lerp(math.min(ft * 12, 1), self.hover, self:IsHovered() and 1 or 0)
+
+        if sk then
+            if self.gearExpanded then
+                surface.SetDrawColor(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 20)
+                surface.DrawRect(0, 0, w, h)
+            end
+            local bx, by = 20, math.floor(h * 0.5 - 4)
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(bx, by, 9, 9)
+            if on then
+                syncSkeetAccentColors()
+                surface.SetDrawColor(skAccTop)
+                surface.DrawRect(bx + 1, by + 1, 7, 3)
+                surface.SetDrawColor(skAccBot)
+                surface.DrawRect(bx + 1, by + 4, 7, 4)
+            else
+                surface.SetDrawColor(self:IsHovered() and skDarkHovTop or skDarkTop)
+                surface.DrawRect(bx + 1, by + 1, 7, 3)
+                surface.SetDrawColor(self:IsHovered() and skDarkHovBot or skDarkBot)
+                surface.DrawRect(bx + 1, by + 4, 7, 4)
+            end
+            local rightPad = 14
+            if IsValid(self.gearBtn) then rightPad = rightPad + 26 end
+            if IsValid(self.colorBtn) then rightPad = rightPad + 20 end
+            if IsValid(self.bindBtn) then rightPad = rightPad + 24 end
+            local txtCol = on and NW.skin.text or (self:IsHovered() and NW.skin.text or NW.skin.dim)
+            drawLabel(label, math.max(48, w - rightPad - 38), h / 2, txtCol, 36, "nw_skeet_text")
+            return
+        end
 
         if self.hover > 0.02 or self.gearExpanded then
             if self.gearExpanded then
@@ -1082,7 +1485,6 @@ local function addToggle(parent, label, cvar, exclusive)
         local new = not cvarOn(cvar)
         RunConsoleCommand(cvar, new and "1" or "0")
         if new and exclusive then RunConsoleCommand(exclusive, "0") end
-        if NW.playHolidaySound then NW.playHolidaySound(new and "on" or "off") end
     end
 
     function row:DoRightClick()
@@ -1127,7 +1529,9 @@ local function addSlider(parent, label, cvar, min, max, dec)
 
     local function apply(self)
         local x = self:LocalCursorPos()
-        local frac = math.Clamp((x - 12) / math.max(1, self:GetWide() - 24), 0, 1)
+        local padL = NW.skin.skeet and 22 or 12
+        local trackW = math.max(1, self:GetWide() - (NW.skin.skeet and 34 or 24))
+        local frac = math.Clamp((x - padL) / trackW, 0, 1)
         local v = math.Round(min + (max - min) * frac, dec)
         if v ~= self.last then
             self.last = v
@@ -1167,6 +1571,35 @@ local function addSlider(parent, label, cvar, min, max, dec)
         self.fill = Lerp(math.min(FrameTime() * 18, 1), self.fill or frac, frac)
 
         local nshown = dec > 0 and string.format("%." .. dec .. "f", val) or tostring(math.Round(val))
+        if NW.skin.skeet then
+            if IsValid(self.bindBtn) then
+                local bpx = math.max(24, w - 32)
+                if self._bindBtnX ~= bpx then
+                    self._bindBtnX = bpx
+                    self.bindBtn:SetPos(bpx, 4)
+                end
+            end
+            drawLabel(label, math.max(48, w - 62), 12, NW.skin.text, 22, "nw_skeet_text")
+            local nx, ny, nw, nh = 22, h - 18, math.max(10, w - 34), 7
+            surface.SetDrawColor(skOuterCol)
+            surface.DrawRect(nx, ny, nw, nh)
+            surface.SetDrawColor(skTrackTop)
+            surface.DrawRect(nx + 1, ny + 1, nw - 2, 2)
+            surface.SetDrawColor(skTrackBot)
+            surface.DrawRect(nx + 1, ny + 3, nw - 2, nh - 4)
+            local fw = math.floor((nw - 2) * self.fill)
+            if fw > 0 then
+                syncSkeetAccentColors()
+                surface.SetDrawColor(skAccTop)
+                surface.DrawRect(nx + 1, ny + 1, fw, 2)
+                surface.SetDrawColor(skAccBot)
+                surface.DrawRect(nx + 1, ny + 3, fw, nh - 4)
+            end
+            local tipX = math.Clamp(nx + 1 + fw, nx + 14, nx + nw - 14)
+            _G.draw.SimpleText(nshown, "nw_skeet_small", tipX, ny + nh - 1, NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP)
+            return
+        end
+
         surface.SetFont("nw_ui_text")
         local valW = surface.GetTextSize(nshown)
         if IsValid(self.bindBtn) then
@@ -1237,17 +1670,34 @@ local function addCombo(parent, label, cvar, options, valueOffset)
     end
 
     function row:Paint(w, h)
-        local bw, bh = math.Clamp(math.floor(w * 0.46), 132, 210), 24
-        local bx, by = w - 12 - bw, (h - bh) / 2
+        local sk = NW.skin.skeet
+        local bw = math.Clamp(math.floor(w * 0.46), 132, 210)
+        local bh = sk and 20 or 24
+        local bx, by = w - 12 - bw, math.floor((h - bh) / 2)
         if IsValid(self.bindBtn) and self._bindLayW ~= w then
             self._bindLayW = w
             self.bindBtn:SetPos(math.max(24, bx - 24), math.floor((h - 16) * 0.5))
         end
         local open = IsValid(popup)
+        local hov = self:IsHovered() or open
         drawLabel(label, math.max(48, bx - (IsValid(self.bindBtn) and 54 or 32)), h / 2, nil, 22)
-        draw.RoundedBox(NW.skin.r, bx, by, bw, bh, (self:IsHovered() or open) and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(NW.skin.r, bx + 1, by + 1, bw - 2, bh - 2, (self:IsHovered() or open) and NW.skin.rowHov or NW.skin.row)
         local current = NW.L(options[idx() + 1] or "")
+        if sk then
+            drawSkeetBevelRect(bx, by, bw, bh, hov and skDarkHovTop or skDarkTop, hov and skDarkHovBot or skDarkBot, hov and NW.skin.accent or skBorderCol)
+            _G.draw.SimpleText(fitText(current, math.max(24, bw - 28)), "nw_skeet_text", bx + 8, h / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            _G.draw.SimpleText(open and "▴" or "▾", "nw_skeet_small", bx + bw - 10, h / 2, hov and NW.skin.accent or NW.skin.dim, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, bx, by, bw, bh, hov and NW.skin.rowHov or NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if hov then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(bx, by, bw, bh)
+            end
+        else
+            draw.RoundedBox(NW.skin.r, bx, by, bw, bh, hov and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(NW.skin.r, bx + 1, by + 1, bw - 2, bh - 2, hov and NW.skin.rowHov or NW.skin.row)
+        end
         _G.draw.SimpleText(fitText(current, math.max(24, bw - 28)), "nw_ui_small", bx + 10, h / 2, NW.skin.text, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         draw.SimpleText(open and "▴" or "▾", "nw_ui_small", bx + bw - 10, h / 2, NW.skin.accent, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
     end
@@ -1269,7 +1719,6 @@ local function addCombo(parent, label, cvar, options, valueOffset)
             local display = NW.L(optName)
             local option = menu:AddOption(display, function()
                 RunConsoleCommand(cvar, tostring(i - 1 + valueOffset))
-                if NW.playHolidaySound then NW.playHolidaySound("on") end
             end)
             if option then
                 option:SetText("")
@@ -1277,6 +1726,19 @@ local function addCombo(parent, label, cvar, options, valueOffset)
                 option.PerformLayout = function() end
                 option.Paint = function(selfOpt, ow, oh)
                     local skin = NW.skin
+                    if skin.skeet then
+                        if selfOpt:IsHovered() then
+                            surface.SetDrawColor(38, 38, 38, 255)
+                            surface.DrawRect(2, 1, ow - 4, oh - 2)
+                        end
+                        if selected then
+                            surface.SetDrawColor(skin.accent)
+                            surface.DrawRect(2, 3, 2, oh - 6)
+                        end
+                        _G.draw.SimpleText(display, "nw_skeet_text", 12, oh / 2, selected and skin.accent or skin.text,
+                            TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+                        return true
+                    end
                     if selfOpt:IsHovered() or selected then
                         draw.RoundedBox(skin.r, 4, 2, ow - 8, oh - 4, selfOpt:IsHovered() and skin.rowHov or skin.row)
                     end
@@ -1316,6 +1778,20 @@ local function addButton(parent, label, onclick, onright, rawLabel, cvar)
     row:SetTall(34)
     function row:Paint(w, h)
         local hov = self:IsHovered()
+        if NW.skin.skeet then
+            drawSkeetBevelRect(0, 2, w, h - 4, hov and skDarkHovTop or skDarkTop, hov and skDarkHovBot or skDarkBot, hov and NW.skin.accent or skBorderCol)
+            _G.draw.SimpleText(rawLabel and label or NW.L(label), "nw_skeet_text", w / 2, h / 2, hov and NW.skin.accent or NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, hov and Color(NW.skin.accent.r, NW.skin.accent.g, NW.skin.accent.b, 80) or NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if hov then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+            _G.draw.SimpleText(rawLabel and label or NW.L(label), "nw_ui_text", w / 2, h / 2, hov and color_white or NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            return
+        end
         draw.RoundedBox(NW.skin.r, 0, 0, w, h, hov and NW.skin.accent or NW.skin.line)
         draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, hov and LerpColor(0.16, NW.skin.row, NW.skin.accent) or NW.skin.row)
         _G.draw.SimpleText(rawLabel and label or NW.L(label), "nw_ui_text", w / 2, h / 2, hov and color_white or NW.skin.text, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
@@ -1332,8 +1808,24 @@ local function addTextEntry(parent, placeholder)
     e:SetTall(34)
     e:SetFont("nw_ui_text")
     function e:Paint(w, h)
-        draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        if NW.skin.skeet then
+            drawSkeetBevelRect(0, 2, w, h - 4, skDarkBot, skDarkTop, self:HasFocus() and NW.skin.accent or skBorderCol)
+            if self:GetText() == "" and not self:HasFocus() then
+                draw.SimpleText(placeholder, "nw_skeet_text", 8, h / 2, ColorAlpha(NW.skin.text, 90), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+            end
+            self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if self:HasFocus() then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+        else
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        end
         if self:GetText() == "" and not self:HasFocus() then
             draw.SimpleText(placeholder, "nw_ui_text", 6, h / 2, ColorAlpha(NW.skin.text, 90), TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
         end
@@ -1351,8 +1843,21 @@ local function addTextBox(parent, text, height, onchange)
     e:SetMultiline(true)
     e:SetText(text or "")
     function e:Paint(w, h)
-        draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
-        draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        if NW.skin.skeet then
+            drawSkeetBevelRect(0, 0, w, h, skDarkBot, skDarkTop, self:HasFocus() and NW.skin.accent or skBorderCol)
+            self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
+            return
+        end
+        if NW.skin.glass then
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, NW.skin.row)
+            if surface.DrawOutlinedRect then
+                if self:HasFocus() then surface.SetDrawColor(NW.skin.accent) else surface.SetDrawColor(255, 255, 255, 36) end
+                surface.DrawOutlinedRect(0, 0, w, h)
+            end
+        else
+            draw.RoundedBox(NW.skin.r, 0, 0, w, h, self:HasFocus() and NW.skin.accent or NW.skin.line)
+            draw.RoundedBox(NW.skin.r, 1, 1, w - 2, h - 2, NW.skin.row)
+        end
         self:DrawTextEntryText(NW.skin.text, NW.skin.accent, NW.skin.text)
     end
     local function commit() if onchange then onchange(e:GetValue()) end end
@@ -1393,6 +1898,7 @@ local function makeSidebarCategory(parent, label)
     cat:SetTall(16)
     cat:SetMouseInputEnabled(false)
     cat.Paint = function(self, w, h)
+        if NW.skin.skeet then return end
         draw.SimpleText(label, "nw_ui_cat", 2, h / 2, NW.skin.dim, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
     end
     return cat
@@ -1413,13 +1919,48 @@ local function makeTabButton(parent, text, icon)
         self.act = Lerp(math.min(FrameTime() * 14, 1), self.act, target)
 
         local ac = NW.skin.accent
+        if NW.skin.skeet then
+            if self.active then
+                surface.SetDrawColor(NW.skin.bg)
+                surface.DrawRect(0, 0, w, h)
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawRect(0, 0, w, 1)
+                surface.DrawRect(0, h - 1, w, 1)
+            else
+                if self:IsHovered() then
+                    surface.SetDrawColor(28, 28, 28, NW.skin.glass and 140 or 255)
+                    surface.DrawRect(0, 0, w - 1, h)
+                end
+                surface.SetDrawColor(skBorderCol)
+                surface.DrawRect(w - 1, 0, 1, h)
+            end
+            surface.SetMaterial(self.mat)
+            if self.active then
+                surface.SetDrawColor(235, 235, 235, 255)
+            else
+                surface.SetDrawColor(self:IsHovered() and 205 or 115, self:IsHovered() and 205 or 115, self:IsHovered() and 205 or 115, 235)
+            end
+            local hasLabel = h >= 42
+            local iconY = hasLabel and math.floor(h * 0.5 - 14) or math.floor(h * 0.5 - 8)
+            surface.DrawTexturedRect(math.floor(w * 0.5 - 8), iconY, 16, 16)
+            if hasLabel then
+                draw.SimpleText(text, "nw_skeet_small", w * 0.5, iconY + 23, self.active and ac or (self:IsHovered() and NW.skin.text or NW.skin.dim), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+            end
+            return
+        end
+
         local rad = math.max(NW.skin.r + 1, 6)
 
         if self.active then
-            uiTabBg.r, uiTabBg.g, uiTabBg.b = ac.r, ac.g, ac.b
-            draw.RoundedBox(rad, 0, 1, w, h - 2, uiTabBg)
-            draw.RoundedBox(rad, 1, 2, w - 2, h - 4, NW.skin.rowHov)
-            draw.RoundedBox(2, 0, 7, 3, h - 14, ac)
+            if NW.skin.glass then
+                draw.RoundedBox(rad, 0, 1, w, h - 2, NW.skin.rowHov)
+                draw.RoundedBox(2, 0, 7, 3, h - 14, ac)
+            else
+                uiTabBg.r, uiTabBg.g, uiTabBg.b = ac.r, ac.g, ac.b
+                draw.RoundedBox(rad, 0, 1, w, h - 2, uiTabBg)
+                draw.RoundedBox(rad, 1, 2, w - 2, h - 4, NW.skin.rowHov)
+                draw.RoundedBox(2, 0, 7, 3, h - 14, ac)
+            end
         elseif self:IsHovered() then
             draw.RoundedBox(rad, 0, 1, w, h - 2, NW.skin.row)
         end

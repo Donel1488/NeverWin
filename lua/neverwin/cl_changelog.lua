@@ -3,6 +3,18 @@ local draw = NW.localizedDraw()
 
 NW.changelog = {
     {
+        ver = "2.7.2", date = "01.01.2027", title = "2.7.2 — Fixes & Automation",
+        titleRu = "2.7.2 — Фиксы и автоматизация",
+        items = {
+            "Removed all winter/New Year features (Santa hats, menu snow, garland, sidebar tree, countdown widget, holiday UI sounds, frost breath/footprints/viewmodel, and Blizzard aura/trail styles) while keeping the Winter theme.",
+            "Fixed AA Ghost model twisting, spinning, and bending with Anti-Aim or Spinbot: the ghost now overrides aim/head/body/spine pose parameters to stay locked to your real camera angles and real movement direction.",
+            "Removed manual Client-side mode toggle and fully automated client/server mode switching based on server module availability, including automatic Magic Bullet fallback to client Silent Aim when no server module is present.",
+            "Fixed Anti-Aim and Spinbot pausing on TAB scoreboard, Context menu, or other cursor overlays: AA/Spinbot now pauses only while the Sandbox Q-menu (g_SpawnMenu) is open plus the 0.35s post-close grace window.",
+            "Removed client UI ConVar persistence across game restarts (persistentCvars / FCVAR_ARCHIVE for menu, theme, language, watermark, and menu bind) so all client ConVars reset cleanly to defaults on game launch.",
+            "Added a unique switchable GameSense interface style (Settings > Theme > Interface, saved in configs & NW2: share codes) with iconic rainbow bar, 6-layer beveled frame, vertical icon rail, sharp groupboxes, square checkboxes, flat sliders, sharp dropdowns/buttons, plus a transparent Glass menu mode with optional blur (0–10).",
+        },
+    },
+    {
         ver = "2.7.1", date = "31.12.2026", title = "2.7.1 — Hotfix",
         titleRu = "2.7.1 — Исправления",
         items = {
@@ -195,6 +207,14 @@ NW.changelog = {
 }
 
 NW.changelogRu = {
+    ["2.7.2"] = {
+        "Удалены все зимние и новогодние функции (шапки Санты, снег в меню, гирлянда, ёлочка в сайдбаре, виджет отсчёта, праздничные звуки меню, морозное дыхание, следы на снегу, иней на оружии/руках и стили «Вьюга» для ауры и следа); тема Winter сохранена.",
+        "Исправлена модель призрака (AA Ghost): больше не вращается, не дёргается и не наклоняется вместе с Anti-Aim и Spinbot — параметры позы (aim/head/body/spine/move) теперь жёстко привязаны к реальным углам камеры и направлению движения.",
+        "Удалён ручной переключатель Client-side mode — переключение между клиентским и серверным режимом полностью автоматизировано по наличию серверного модуля (включая авто-откат Magic bullet в клиентский Silent Aim без серверного модуля).",
+        "Исправлена пауза Anti-Aim и Spinbot при открытии таблицы счёта (TAB), C-меню и других интерфейсов с курсором: AA/Spinbot теперь приостанавливается только при открытии Q-меню Sandbox (g_SpawnMenu) и в течение 0.35 с после его закрытия.",
+        "Удалено сохранение клиентских настроек UI между перезапусками игры (persistentCvars / FCVAR_ARCHIVE для меню, темы, языка, ватермарка и бинда меню) — все клиентские ConVar теперь сбрасываются на значения по умолчанию при запуске игры.",
+        "Добавлен уникальный стиль интерфейса GameSense с переключением (Настройки → Тема → Интерфейс, сохраняется в конфигах и NW2:-кодах): фирменная радужная полоса, 6-слойная рамка, вертикальный сайдбар, острые группбоксы, квадратные чекбоксы, плоские ползунки, резкие выпадающие списки и кнопки, а также прозрачный режим Glass-меню с регулируемым размытием (0–10).",
+    },
     ["2.7.1"] = {
         "Исправлено пропадание значка клавиатуры (кнопки бинда) на всех функциях меню после назначения клавиши: иконка теперь всегда стабильно отображается на всех строках (включая Избранное), закрытие окна бинда возвращает фокус меню, а ЛКМ/ПКМ игнорируются при захвате клавиши.",
         "Добавлена автозагрузка последнего конфига при входе на сервер (Конфиг → Мои конфиги, включена по умолчанию): запоминает последний сохранённый или загруженный конфиг и автоматически применяет его при входе без сброса настройки при загрузке/импорте других конфигов.",
